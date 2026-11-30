@@ -5,10 +5,10 @@ from django.contrib.auth.hashers import make_password
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from bounded.catalog.models import Sku
+from bounded.catalog.models import Sku, ProductReplacementOption
 from bounded.iam.models import User
 from bounded.network.models import Site
-from bounded.orders.models import Customer, CustomerAddress, CustomerOrder
+from bounded.orders.models import Customer, CustomerAddress, CustomerOrder, CustomerOrderLine
 from bounded.reverse.models import ReplacementOrder
 
 
@@ -34,9 +34,9 @@ class AfterSalePolicyTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.manager)
 
-    def test_defaults_are_opt_in_for_replace_only(self):
-        self.assertTrue(self.sku.can_cancel)
-        self.assertTrue(self.sku.can_return)
+    def test_all_after_sale_options_default_to_no(self):
+        self.assertFalse(self.sku.can_cancel)
+        self.assertFalse(self.sku.can_return)
         self.assertFalse(self.sku.can_replace)
 
     def test_manager_can_toggle_flags_but_staff_cannot(self):
@@ -53,17 +53,45 @@ class AfterSalePolicyTests(TestCase):
                                    {'can_replace': False}, format='json')
         self.assertEqual(403, denied.status_code, denied.data)
 
-    def test_replacement_requires_eligible_product(self):
+    def test_replacement_requires_a_configured_option(self):
+        replacement = Sku.objects.create(sku_code='POL-2', name='Replacement product')
         blocked = self.client.post('/api/reverse/replacements/', {
-            'order': str(self.order.order_id), 'sku': str(self.sku.sku_id), 'qty': 1,
+            'order': str(self.order.order_id), 'original_sku': str(self.sku.sku_id),
+            'sku': str(replacement.sku_id), 'qty': 1,
         }, format='json')
         self.assertEqual(400, blocked.status_code, blocked.data)
         self.sku.can_replace = True
         self.sku.save(update_fields=['can_replace'])
+        ProductReplacementOption.objects.create(
+            source_sku=self.sku, replacement_sku=replacement)
         ok = self.client.post('/api/reverse/replacements/', {
-            'order': str(self.order.order_id), 'sku': str(self.sku.sku_id), 'qty': 1,
+            'order': str(self.order.order_id), 'original_sku': str(self.sku.sku_id),
+            'sku': str(replacement.sku_id), 'qty': 1,
             'reason': 'Damaged on arrival',
         }, format='json')
         self.assertEqual(201, ok.status_code, ok.data)
         self.assertEqual(1, ReplacementOrder.objects.count())
         self.assertEqual('PENDING', ok.data['status'])
+
+    def test_shopper_picks_from_available_replacements(self):
+        replacement = Sku.objects.create(sku_code='POL-3', name='Shopper replacement')
+        CustomerOrderLine.objects.create(
+            order=self.order, line_no=1, sku=self.sku, qty=1,
+            unit_price=Decimal('100'), line_total=Decimal('100'))
+        self.sku.can_replace = True
+        self.sku.save(update_fields=['can_replace'])
+        ProductReplacementOption.objects.create(
+            source_sku=self.sku, replacement_sku=replacement)
+        self.client.force_authenticate(self.customer_user)
+        options = self.client.get(
+            f'/api/reverse/replacements/available/?original_sku={self.sku.sku_id}')
+        self.assertEqual(200, options.status_code, options.data)
+        self.assertEqual('Shopper replacement', options.data[0]['name'])
+        result = self.client.post('/api/reverse/replacements/request/', {
+            'order': str(self.order.order_id), 'original_sku': str(self.sku.sku_id),
+            'sku': str(replacement.sku_id), 'qty': 1, 'reason': 'Wrong item',
+        }, format='json')
+        self.assertEqual(201, result.status_code, result.data)
+        row = ReplacementOrder.objects.get()
+        self.assertEqual(self.customer_user.user_id, row.requested_by)
+        self.assertEqual('PENDING', row.status)

@@ -2,7 +2,7 @@
 from django.db import transaction
 from rest_framework import serializers
 from .models import (
-    SkuCategory, Sku, SkuBarcode, Listing, InventoryLot, Coupon,
+    SkuCategory, Sku, ProductReplacementOption, SkuBarcode, Listing, InventoryLot, Coupon,
     ComboOffer, ComboOfferItem, ProductReview, WishlistItem, StoreProductProfile,
 )
 
@@ -20,6 +20,20 @@ class SkuCategorySerializer(serializers.ModelSerializer):
              'description': child.description}
             for child in obj.children.all()
         ]
+
+class ProductReplacementOptionSerializer(serializers.ModelSerializer):
+    source_sku_code = serializers.CharField(source='source_sku.sku_code', read_only=True)
+    source_sku_name = serializers.CharField(source='source_sku.name', read_only=True)
+    replacement_sku_code = serializers.CharField(source='replacement_sku.sku_code', read_only=True)
+    replacement_sku_name = serializers.CharField(source='replacement_sku.name', read_only=True)
+
+    class Meta:
+        model = ProductReplacementOption
+        fields = ['option_id', 'source_sku', 'source_sku_code', 'source_sku_name',
+                  'replacement_sku', 'replacement_sku_code', 'replacement_sku_name', 'created_at']
+        read_only_fields = ['option_id', 'source_sku_code', 'source_sku_name',
+                            'replacement_sku_code', 'replacement_sku_name', 'created_at']
+
 
 class SkuSerializer(serializers.ModelSerializer):
     category_name = serializers.SerializerMethodField()

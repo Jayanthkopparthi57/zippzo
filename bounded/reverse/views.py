@@ -541,18 +541,85 @@ class ReplacementOrderViewSet(viewsets.ModelViewSet):
     filterset_fields = ['status', 'order', 'sku', 'site']
     search_fields = ['order__order_no', 'sku__name', 'sku__sku_code']
 
+    def get_permissions(self):
+        if self.action == 'request':
+            from rest_framework.permissions import IsAuthenticated
+            return [IsAuthenticated()]
+        if self.action == 'available':
+            from rest_framework.permissions import IsAuthenticated
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
     def perform_create(self, serializer):
+        from rest_framework.exceptions import ValidationError
+        from bounded.catalog.models import ProductReplacementOption
         order = serializer.validated_data['order']
         sku = serializer.validated_data['sku']
-        if not sku.can_replace:
-            from rest_framework.exceptions import ValidationError
+        original = serializer.validated_data.get('original_sku')
+        if original is None:
+            first_line = order.lines.select_related('sku').first()
+            original = first_line.sku if first_line else None
+        if original is None or not ProductReplacementOption.objects.filter(
+                source_sku=original, replacement_sku=sku).exists():
             raise ValidationError(
-                {'sku': f'{sku.name} is not enabled for replacements. '
-                        'Enable it in Product policies first.'})
+                {'sku': 'This replacement product is not offered for that product. '
+                        'Configure it in Product policies first.'})
         uid = getattr(self.request.user, 'user_id', None)
         serializer.save(
-            created_by=uid, site=getattr(order, 'site', None),
-            status='PENDING')
+            created_by=uid, original_sku=original,
+            site=getattr(order, 'site', None), status='PENDING')
+
+    @action(detail=False, methods=['get'], url_path='available')
+    def available(self, request):
+        """Products a shopper may choose as a replacement for a given SKU."""
+        from bounded.catalog.models import ProductReplacementOption
+        source = request.query_params.get('original_sku') or request.query_params.get('sku')
+        if not source:
+            return Response({'error': 'original_sku is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        options = ProductReplacementOption.objects.filter(
+            source_sku_id=source).select_related('replacement_sku')
+        return Response([{
+            'sku_id': str(o.replacement_sku_id),
+            'sku_code': o.replacement_sku.sku_code,
+            'name': o.replacement_sku.name,
+            'mrp': str(o.replacement_sku.mrp),
+        } for o in options])
+
+    @action(detail=False, methods=['post'], url_path='request')
+    def request(self, request):
+        """Shopper raises a replacement, choosing from the manager's options."""
+        from rest_framework.exceptions import ValidationError
+        from bounded.catalog.models import ProductReplacementOption, Sku
+        from bounded.orders.models import CustomerOrder
+        order = CustomerOrder.objects.filter(
+            order_id=request.data.get('order'),
+            customer__user_id=request.user.user_id).first()
+        if order is None:
+            return Response({'error': 'Order not found.'}, status=404)
+        original_id = request.data.get('original_sku')
+        replacement_id = request.data.get('sku')
+        try:
+            original = Sku.objects.get(pk=original_id)
+            replacement = Sku.objects.get(pk=replacement_id)
+        except (Sku.DoesNotExist, ValueError, TypeError):
+            raise ValidationError('Choose a valid product.')
+        if not order.lines.filter(sku=original).exists():
+            raise ValidationError('That product is not in this order.')
+        if not original.can_replace:
+            return Response({'error': 'Replacements are not available for this product.'},
+                            status=status.HTTP_409_CONFLICT)
+        if not ProductReplacementOption.objects.filter(
+                source_sku=original, replacement_sku=replacement).exists():
+            raise ValidationError('That replacement is not offered for this product.')
+        qty = int(request.data.get('qty') or 1)
+        if qty < 1:
+            raise ValidationError({'qty': 'Quantity must be at least one.'})
+        row = ReplacementOrder.objects.create(
+            order=order, original_sku=original, sku=replacement, qty=qty,
+            reason=str(request.data.get('reason') or '')[:500],
+            status='PENDING', site=getattr(order, 'site', None),
+            requested_by=request.user.user_id)
+        return Response(self.get_serializer(row).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'], url_path='approve')
     def approve(self, request, pk=None):

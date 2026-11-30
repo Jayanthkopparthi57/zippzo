@@ -30,15 +30,19 @@ class ReplacementOrderSerializer(serializers.ModelSerializer):
     order_no = serializers.CharField(source='order.order_no', read_only=True)
     sku_code = serializers.CharField(source='sku.sku_code', read_only=True)
     sku_name = serializers.CharField(source='sku.name', read_only=True)
+    original_sku_code = serializers.CharField(source='original_sku.sku_code', read_only=True, allow_null=True)
+    original_sku_name = serializers.CharField(source='original_sku.name', read_only=True, allow_null=True)
     site_code = serializers.CharField(source='site.code', read_only=True, allow_null=True)
 
     class Meta:
         model = ReplacementOrder
-        fields = ['replacement_id', 'order', 'order_no', 'sku', 'sku_code', 'sku_name',
+        fields = ['replacement_id', 'order', 'order_no', 'original_sku', 'original_sku_code',
+                  'original_sku_name', 'sku', 'sku_code', 'sku_name',
                   'qty', 'reason', 'status', 'site', 'site_code', 'created_by',
-                  'decided_by', 'issued_at', 'created_at']
+                  'requested_by', 'decided_by', 'issued_at', 'created_at']
         read_only_fields = ['replacement_id', 'order_no', 'sku_code', 'sku_name',
-                            'site_code', 'status', 'created_by', 'decided_by',
+                            'original_sku_code', 'original_sku_name', 'site_code',
+                            'status', 'created_by', 'requested_by', 'decided_by',
                             'issued_at', 'created_at']
 
 

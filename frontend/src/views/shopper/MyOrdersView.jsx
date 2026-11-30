@@ -8,13 +8,14 @@ import {
 import { useTabs } from '../../context/TabContext';
 import {
   Package, MapPin, ChevronRight, KeyRound, Bike,
-  AlertCircle, RotateCcw, Truck, XCircle, ShoppingBasket,
+  AlertCircle, RotateCcw, Truck, XCircle, ShoppingBasket, RefreshCw,
 } from 'lucide-react';
 
 const LINES = '/orders/order-lines/';
 const HISTORY = '/orders/order-history/';
 const SKUS = '/catalog/skus/';
 const RETURNS = '/reverse/returns/';
+const REPLACEMENTS = '/reverse/replacements/';
 
 const AWAITING_CODE = new Set(['PICKED_UP', 'OUT_FOR_DELIVERY', 'ARRIVED']);
 const CANCELLED = new Set(['CANCELLED', 'REFUNDED', 'EXPIRED', 'FAILED']);
@@ -190,6 +191,16 @@ export default function MyOrdersView() {  const { openTab } = useTabs();
   const [returnError, setReturnError] = useState(null);
   const [returns, setReturns] = useState([]);
 
+  // Replacement flow (shopper picks from manager-approved options)
+  const [replaceFor, setReplaceFor] = useState(null);
+  const [replaceLines, setReplaceLines] = useState([]);
+  const [replaceOriginal, setReplaceOriginal] = useState('');
+  const [replaceSku, setReplaceSku] = useState('');
+  const [replaceOptions, setReplaceOptions] = useState([]);
+  const [replaceReason, setReplaceReason] = useState('');
+  const [replaceBusy, setReplaceBusy] = useState(false);
+  const [replaceError, setReplaceError] = useState(null);
+
   // Reorder
   const [reorderBusy, setReorderBusy] = useState(null);
 
@@ -321,6 +332,48 @@ export default function MyOrdersView() {  const { openTab } = useTabs();
     } finally {
       setReturnBusy(false);
     }
+  };
+
+  const openReplacement = async (order) => {
+    setReplaceError(null);
+    setReplaceFor(order.order_id);
+    setReplaceOriginal('');
+    setReplaceSku('');
+    setReplaceOptions([]);
+    setReplaceReason('');
+    try {
+      const lines = await fetchApi(`${LINES}?order=${order.order_id}`);
+      const list = Array.isArray(lines) ? lines : (lines?.results || []);
+      setReplaceLines(list);
+      if (list.length) setReplaceOriginal(String(list[0].sku));
+    } catch (err) {
+      setReplaceError(describeError(err));
+    }
+  };
+
+  useEffect(() => {
+    if (!replaceOriginal) { setReplaceOptions([]); return; }
+    let live = true;
+    fetchApi(`${REPLACEMENTS}available/?original_sku=${encodeURIComponent(replaceOriginal)}`)
+      .then((data) => { if (live) setReplaceOptions(Array.isArray(data) ? data : []); })
+      .catch((err) => { if (live) setReplaceError(describeError(err)); });
+    return () => { live = false; };
+  }, [replaceOriginal]);
+
+  const submitReplacement = async () => {
+    setReplaceBusy(true);
+    setReplaceError(null);
+    try {
+      await postApi(`${REPLACEMENTS}request/`, {
+        order: replaceFor, original_sku: replaceOriginal, sku: replaceSku,
+        qty: 1, reason: replaceReason.trim(),
+      });
+      setReplaceFor(null); setReplaceOriginal(''); setReplaceSku('');
+      setReplaceReason(''); setReplaceOptions([]);
+      await load();
+    } catch (err) {
+      setReplaceError(describeError(err));
+    } finally { setReplaceBusy(false); }
   };
 
   const reorder = async (order) => {
@@ -625,6 +678,46 @@ export default function MyOrdersView() {  const { openTab } = useTabs();
                   ) : (
                     <button className="shop-btn shop-btn--ghost" onClick={() => { setReturnFor(o.order_id); setReturnError(null); }}>
                       <RotateCcw size={15} /> Report a problem
+                    </button>
+                  )
+                )}
+
+                {o.status === 'DELIVERED' && (
+                  replaceFor === o.order_id ? (
+                    <div className="shop-ocard-block" style={{ width: '100%' }}>
+                      <label className="shop-field-label">Product to replace</label>
+                      <select className="shop-input" value={replaceOriginal} onChange={e => setReplaceOriginal(e.target.value)}>
+                        {replaceLines.map((line) => (
+                          <option key={line.line_id} value={line.sku}>
+                            {skus[line.sku]?.name || line.sku_name || 'Product'}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="shop-field-label">Choose a replacement</label>
+                      <select className="shop-input" value={replaceSku} onChange={e => setReplaceSku(e.target.value)}>
+                        <option value="">Select a product</option>
+                        {replaceOptions.map((opt) => (
+                          <option key={opt.sku_id} value={opt.sku_id}>{opt.name} · {opt.sku_code}</option>
+                        ))}
+                      </select>
+                      {!replaceOptions.length && <div className="shop-err-text">No replacement options are available for this product.</div>}
+                      <textarea
+                        value={replaceReason}
+                        onChange={e => setReplaceReason(e.target.value)}
+                        rows={2}
+                        placeholder="Why do you need a replacement?"
+                        className="shop-textarea" />
+                      {replaceError && <div className="shop-err-text">{replaceError}</div>}
+                      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                        <button className="shop-btn shop-btn--ghost" onClick={() => { setReplaceFor(null); setReplaceError(null); }}>Cancel</button>
+                        <button className="shop-btn shop-btn--primary" onClick={submitReplacement} disabled={replaceBusy || !replaceSku}>
+                          {replaceBusy ? 'Sending…' : 'Request replacement'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button className="shop-btn shop-btn--ghost" onClick={() => openReplacement(o)}>
+                      <RefreshCw size={15} /> Request replacement
                     </button>
                   )
                 )}

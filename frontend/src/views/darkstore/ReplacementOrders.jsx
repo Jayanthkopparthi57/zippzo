@@ -4,7 +4,7 @@ import { fetchApi, postApi, describeError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/vendors.css';
 
-const emptyForm = () => ({ order: '', sku: '', qty: 1, reason: '' });
+const emptyForm = () => ({ order: '', original_sku: '', sku: '', qty: 1, reason: '' });
 
 /** Manager queue for product replacements, gated by per-product eligibility. */
 export default function ReplacementOrders({ siteId }) {
@@ -18,6 +18,14 @@ export default function ReplacementOrders({ siteId }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState([]);
+
+  useEffect(() => {
+    if (!form.original_sku) { setOptions([]); return; }
+    fetchApi(`/catalog/replacement-options/?source_sku=${encodeURIComponent(form.original_sku)}&page_size=500`)
+      .then((data) => setOptions(Array.isArray(data) ? data : (data?.results || [])))
+      .catch(() => setOptions([]));
+  }, [form.original_sku]);
 
   const reload = useCallback(async () => {
     setError('');
@@ -34,7 +42,9 @@ export default function ReplacementOrders({ siteId }) {
   }, [siteId]);
   useEffect(() => { reload(); }, [reload]);
 
-  const eligibleSkus = skus.filter((s) => s.can_replace);
+  const originalSkus = skus.filter((s) => s.can_replace);
+  const optionIds = options.map((o) => String(o.replacement_sku));
+  const eligibleSkus = skus.filter((s) => optionIds.includes(String(s.sku_id)));
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return rows;
@@ -85,9 +95,15 @@ export default function ReplacementOrders({ siteId }) {
                     {orders.map((o) => <option key={o.order_id} value={o.order_id}>{o.order_no} · {o.customer_name || ''}</option>)}
                   </select>
                 </label>
+                <label>Original product *
+                  <select value={form.original_sku} onChange={(e) => setForm({ ...form, original_sku: e.target.value, sku: '' })}>
+                    <option value="">Select product</option>
+                    {originalSkus.map((s) => <option key={s.sku_id} value={s.sku_id}>{s.name} · {s.sku_code}</option>)}
+                  </select>
+                </label>
                 <label>Replacement product *
                   <select value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })}>
-                    <option value="">Select product</option>
+                    <option value="">{form.original_sku ? 'Select product' : 'Choose original product first'}</option>
                     {eligibleSkus.map((s) => <option key={s.sku_id} value={s.sku_id}>{s.name} · {s.sku_code}</option>)}
                   </select>
                 </label>
@@ -110,12 +126,13 @@ export default function ReplacementOrders({ siteId }) {
         </div>
         <div className="vend-table-wrap">
           <table className="vend-table">
-            <thead><tr><th>#</th><th>Order</th><th>Product</th><th>Qty</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>#</th><th>Order</th><th>Original</th><th>Replacement</th><th>Qty</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>
               {filtered.map((row, index) => (
                 <tr key={row.replacement_id}>
                   <td>{index + 1}</td>
                   <td>{row.order_no || '—'}</td>
+                  <td>{row.original_sku_name || '—'}</td>
                   <td><b>{row.sku_name || '—'}</b><div className="vend-mono" style={{ fontSize: 10 }}>{row.sku_code}</div></td>
                   <td>{row.qty}</td>
                   <td>{row.reason || '—'}</td>
@@ -127,7 +144,7 @@ export default function ReplacementOrders({ siteId }) {
                   </td>
                 </tr>
               ))}
-              {!filtered.length && <tr><td colSpan={7} className="vend-empty">No replacements yet.</td></tr>}
+              {!filtered.length && <tr><td colSpan={8} className="vend-empty">No replacements yet.</td></tr>}
             </tbody>
           </table>
         </div>

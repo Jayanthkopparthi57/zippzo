@@ -26,6 +26,8 @@ class ReplacementOrder(models.Model):
     replacement_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey('orders.CustomerOrder', on_delete=models.CASCADE,
                               related_name='replacements')
+    original_sku = models.ForeignKey('catalog.Sku', on_delete=models.PROTECT,
+                                     related_name='replacements_for', null=True, blank=True)
     sku = models.ForeignKey('catalog.Sku', on_delete=models.PROTECT,
                             related_name='replacement_orders')
     qty = models.PositiveIntegerField(default=1)
@@ -34,6 +36,7 @@ class ReplacementOrder(models.Model):
     site = models.ForeignKey('network.Site', on_delete=models.SET_NULL, null=True, blank=True,
                              related_name='replacement_orders')
     created_by = models.UUIDField(null=True, blank=True)
+    requested_by = models.UUIDField(null=True, blank=True)
     decided_by = models.UUIDField(null=True, blank=True)
     issued_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

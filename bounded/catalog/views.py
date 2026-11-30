@@ -14,13 +14,13 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from bounded.iam.permissions import IsAdminUserOrReadOnly
 from .models import (
-    SkuCategory, Sku, SkuBarcode, Listing, InventoryLot, Coupon,
+    SkuCategory, Sku, ProductReplacementOption, SkuBarcode, Listing, InventoryLot, Coupon,
     ComboOffer, ProductReview, WishlistItem, StoreProductProfile,
 )
 from .serializers import (SkuCategorySerializer, SkuSerializer, SkuBarcodeSerializer,
                           ListingSerializer, InventoryLotSerializer, CouponSerializer,
                           ComboOfferSerializer, ProductReviewSerializer, WishlistItemSerializer,
-                          StoreProductProfileSerializer)
+                          StoreProductProfileSerializer, ProductReplacementOptionSerializer)
 
 # Images are stored on the same origin as the API. Extensions come from the
 # upload's declared content type and SVG is deliberately absent: an SVG can
@@ -138,6 +138,15 @@ class SkuViewSet(viewsets.ModelViewSet):
         saved_name = default_storage.save(f'sku_images/{uuid.uuid4().hex}.{ext}', upload)
         return Response({'image_url': f'{settings.MEDIA_URL}{saved_name}'},
                         status=status.HTTP_201_CREATED)
+
+class ProductReplacementOptionViewSet(viewsets.ModelViewSet):
+    """Manager-approved substitutes offered when requesting a replacement."""
+    queryset = ProductReplacementOption.objects.select_related(
+        'source_sku', 'replacement_sku').all()
+    serializer_class = ProductReplacementOptionSerializer
+    permission_classes = [IsAdminUserOrReadOnly]
+    filterset_fields = ['source_sku', 'replacement_sku']
+
 
 class SkuBarcodeViewSet(viewsets.ModelViewSet):
     queryset = SkuBarcode.objects.all()

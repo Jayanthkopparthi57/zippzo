@@ -88,7 +88,8 @@ class ConsoleBase(TestCase):
 
         cls.sku = Sku.objects.create(
             sku_code='CONSOLE-SKU-1', name='Console Test Oats', sub_category='Grocery',
-            brand='Zippzo', pack_size='1', hsn_code='1904', weight_g=500)
+            brand='Zippzo', pack_size='1', hsn_code='1904', weight_g=500,
+            can_cancel=True, can_return=True)
         # The production shape: the lot belongs to the warehouse, the dark store
         # holds the balance against it.
         cls.lot = InventoryLot.objects.create(

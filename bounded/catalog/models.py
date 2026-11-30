@@ -44,8 +44,8 @@ class Sku(models.Model):
     min_age_years = models.PositiveSmallIntegerField(null=True, blank=True)
     # Manager-controlled after-sale policy. Cancel/return default to today's
     # behaviour; replacement is opt-in per product.
-    can_cancel = models.BooleanField(default=True)
-    can_return = models.BooleanField(default=True)
+    can_cancel = models.BooleanField(default=False)
+    can_return = models.BooleanField(default=False)
     can_replace = models.BooleanField(default=False)
     policy_notes = models.CharField(max_length=240, blank=True)
     mrp = models.DecimalField(max_digits=10, decimal_places=2, default=0)
@@ -66,6 +66,21 @@ class Sku(models.Model):
 
     def __str__(self):
         return f"{self.sku_code} - {self.name}"
+
+
+class ProductReplacementOption(models.Model):
+    """A manager-approved substitute offered for a product."""
+    option_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    source_sku = models.ForeignKey(Sku, on_delete=models.CASCADE, related_name='replacement_options')
+    replacement_sku = models.ForeignKey(Sku, on_delete=models.CASCADE, related_name='replacement_for')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'product_replacement_options'
+        unique_together = [('source_sku', 'replacement_sku')]
+
+    def __str__(self):
+        return f'{self.source_sku.name} -> {self.replacement_sku.name}'
 
 
 class SkuBarcode(models.Model):

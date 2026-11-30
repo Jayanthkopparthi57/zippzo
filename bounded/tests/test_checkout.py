@@ -77,7 +77,7 @@ class CheckoutBase(TestCase):
         cls.cereal = Sku.objects.create(
             sku_code='SHOP-CEREAL', name='Cereal', sub_category='Grocery',
             brand='Zippzo', pack_size='1', hsn_code='1904', weight_g=400,
-            status='ACTIVE', mrp=Decimal('35.00'))
+            status='ACTIVE', mrp=Decimal('35.00'), can_cancel=True)
         cls.milk = Sku.objects.create(
             sku_code='SHOP-MILK', name='Milk', sub_category='Dairy',
             brand='Zippzo', pack_size='1', hsn_code='0401', weight_g=1000,
