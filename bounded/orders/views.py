@@ -1102,12 +1102,6 @@ class OrderCancelView(APIView):
             return Response(
                 {'error': 'This online order has already been paid. Contact support '
                           'to cancel it and arrange the refund.'}, status=409)
-        blocked = list(order.lines.exclude(sku__can_cancel=True)
-                       .values_list('sku__name', flat=True)[:5])
-        if blocked:
-            return Response(
-                {'error': 'Cancellation is disabled for: ' + ', '.join(blocked)},
-                status=409)
         previous = order.status
         order.status = 'CANCELLED'
         order.cancel_actor = 'CUSTOMER'

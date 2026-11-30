@@ -22,7 +22,6 @@ const emptyForm = (scan = '') => ({
   bin: '',
   qty: '',
   approver: '',
-  can_cancel: false,
   can_return: false,
   can_replace: false,
 });
@@ -142,7 +141,6 @@ function Registration({ siteId, storeCode }) {
           packSize: existing.pack_size || '',
           category: existing.category || '',
           vendor: existing.source_vendor || '',
-          can_cancel: !!existing.can_cancel,
           can_return: !!existing.can_return,
           can_replace: !!existing.can_replace,
           mrp: existing.mrp || listing.mrp || '',
@@ -204,7 +202,6 @@ function Registration({ siteId, storeCode }) {
         pack_size: form.packSize.trim(),
         category: form.category || null,
         source_vendor: form.vendor || null,
-        can_cancel: !!form.can_cancel,
         can_return: !!form.can_return,
         can_replace: !!form.can_replace,
         mrp: mrp.toFixed(2),
@@ -393,7 +390,6 @@ function Registration({ siteId, storeCode }) {
           <div className="form-group">
             <label className="form-label">After-sale options (default: No)</label>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12 }}>
-              <label><input type="checkbox" checked={form.can_cancel} onChange={(e) => set('can_cancel', e.target.checked)} /> Cancel available</label>
               <label><input type="checkbox" checked={form.can_return} onChange={(e) => set('can_return', e.target.checked)} /> Return available</label>
               <label><input type="checkbox" checked={form.can_replace} onChange={(e) => set('can_replace', e.target.checked)} /> Replacement available</label>
             </div>

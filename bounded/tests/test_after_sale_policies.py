@@ -34,19 +34,17 @@ class AfterSalePolicyTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.manager)
 
-    def test_all_after_sale_options_default_to_no(self):
-        self.assertFalse(self.sku.can_cancel)
+    def test_return_and_replacement_default_to_no(self):
         self.assertFalse(self.sku.can_return)
         self.assertFalse(self.sku.can_replace)
 
     def test_manager_can_toggle_flags_but_staff_cannot(self):
         r = self.client.patch(f'/api/catalog/skus/{self.sku.sku_id}/', {
-            'can_cancel': False, 'can_return': False, 'can_replace': True,
+            'can_return': False, 'can_replace': True,
             'policy_notes': 'Fragile item',
         }, format='json')
         self.assertEqual(200, r.status_code, r.data)
         self.sku.refresh_from_db()
-        self.assertFalse(self.sku.can_cancel)
         self.assertTrue(self.sku.can_replace)
         self.client.force_authenticate(self.staff)
         denied = self.client.patch(f'/api/catalog/skus/{self.sku.sku_id}/',

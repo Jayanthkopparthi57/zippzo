@@ -2335,3 +2335,5 @@ th.col-filter-open .th-filter, th.col-filter-open .col-filter-toggle { color: #2
   font-size: 13px; line-height: 1; color: #6b756d;
   background: transparent; border: 0; cursor: pointer;
 }
+.pricing-offers__panel { padding: 12px 14px; background: var(--bg-surface, #fff); border: 1px solid var(--border-subtle, #e2e8f0); border-radius: 8px; }
+.pricing-offers__panel > strong { display: block; margin-bottom: 4px; font-size: 12.5px; }
