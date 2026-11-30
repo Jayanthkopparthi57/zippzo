@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ImagePlus, Pencil, Save, Search } from 'lucide-react';
+import { ImagePlus, Pencil, Save, Search, X } from 'lucide-react';
 import { fetchApi, postApi, patchApi, deleteApi, describeError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/vendors.css';
@@ -22,6 +22,9 @@ export default function ProductPolicies() {
   const [chosen, setChosen] = useState([]);
   const [expandedId, setExpandedId] = useState('');
   const [search, setSearch] = useState('');
+  const [categories, setCategories] = useState([]);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerCategory, setPickerCategory] = useState('');
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -29,11 +32,14 @@ export default function ProductPolicies() {
   const reload = useCallback(async () => {
     setError('');
     try {
-      const [skuData, optionData] = await Promise.all([
+      const [skuData, optionData, categoryData] = await Promise.all([
         fetchApi('/catalog/skus/?page_size=500'),
         fetchApi('/catalog/replacement-options/?page_size=500'),
+        fetchApi('/catalog/categories/?page_size=500'),
       ]);
       const list = Array.isArray(skuData) ? skuData : (skuData?.results || []);
+      const cats = Array.isArray(categoryData) ? categoryData : (categoryData?.results || []);
+      setCategories(cats.flatMap((c) => [c, ...(c.children || [])]));
       setRows(list);
       setOptions(Array.isArray(optionData) ? optionData : (optionData?.results || []));
       setEdits(Object.fromEntries(list.map((s) => [s.sku_id, {
@@ -54,6 +60,20 @@ export default function ProductPolicies() {
     return rows.filter((s) => [s.name, s.sku_code, s.brand].some((v) => String(v || '').toLowerCase().includes(q)));
   }, [rows, search]);
 
+  const active = rows.find((s) => String(s.sku_id) === String(expandedId));
+  const pickerResults = useMemo(() => {
+    if (!active) return [];
+    const q = pickerSearch.trim().toLowerCase();
+    return rows.filter((s) => {
+      if (String(s.sku_id) === String(active.sku_id)) return false;
+      if (pickerCategory && String(s.category || '') !== String(pickerCategory)) return false;
+      if (!q) return true;
+      return [s.name, s.sku_code, s.brand, s.sub_category]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    }).slice(0, 60);
+  }, [rows, active, pickerSearch, pickerCategory]);
+  const selectedProducts = chosen.map((id) => rows.find((s) => String(s.sku_id) === String(id))).filter(Boolean);
+
   const change = (id, key, value) => setEdits((prev) => ({ ...prev, [id]: { ...prev[id], [key]: value } }));
 
   const saveFlags = async (sku) => {
@@ -67,8 +87,11 @@ export default function ProductPolicies() {
   };
 
   const openOptions = (sku) => {
-    setExpandedId(expandedId === sku.sku_id ? '' : sku.sku_id);
-    setChosen(options.filter((o) => String(o.source_sku) === String(sku.sku_id))
+    const opening = expandedId !== sku.sku_id;
+    setExpandedId(opening ? sku.sku_id : '');
+    setPickerSearch('');
+    setPickerCategory('');
+    if (opening) setChosen(options.filter((o) => String(o.source_sku) === String(sku.sku_id))
       .map((o) => String(o.replacement_sku)));
   };
   const toggle = (id) => setChosen((prev) => prev.includes(String(id))
@@ -159,16 +182,48 @@ export default function ProductPolicies() {
                       <tr>
                         <td colSpan={6}>
                           <div className="pricing-offers__panel">
-                            <strong>Replacement products for {sku.name}</strong>
+                            <div className="policy-picker__head">
+                              <strong>Replacement products for {sku.name}</strong>
+                              <span>{chosen.length} selected</span>
+                            </div>
                             <p className="pricing-offers__hint">Shoppers can only pick from these products when requesting a replacement.</p>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
-                              {rows.filter((s) => s.sku_id !== sku.sku_id).map((s) => (
-                                <label key={s.sku_id} className="pricing-offers__check">
+                            {selectedProducts.length > 0 && (
+                              <div className="policy-picker__chips">
+                                {selectedProducts.map((s) => (
+                                  <button key={s.sku_id} type="button" className="policy-picker__chip"
+                                    onClick={() => toggle(s.sku_id)} title="Remove">
+                                    {s.name} <X size={12} />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <div className="policy-picker__filters">
+                              <label className="pricing-offers__search">
+                                <Search size={14} />
+                                <input value={pickerSearch} onChange={(e) => setPickerSearch(e.target.value)}
+                                  placeholder="Search product or SKU code" />
+                              </label>
+                              <select aria-label="Filter by category" value={pickerCategory}
+                                onChange={(e) => setPickerCategory(e.target.value)}>
+                                <option value="">All categories</option>
+                                {categories.map((c) => (
+                                  <option key={c.category_id} value={c.category_id}>{c.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="policy-picker__list">
+                              {pickerResults.map((s) => (
+                                <label key={s.sku_id} className="policy-picker__item">
+                                  <ProductThumbnail sku={s} />
+                                  <span className="policy-picker__info">
+                                    <strong>{s.name}</strong>
+                                    <small>{s.sku_code}{s.brand ? ` · ${s.brand}` : ''}</small>
+                                  </span>
                                   <input type="checkbox" checked={chosen.includes(String(s.sku_id))}
                                     onChange={() => toggle(s.sku_id)} />
-                                  {s.name} <small>{s.sku_code}</small>
                                 </label>
                               ))}
+                              {!pickerResults.length && <div className="policy-picker__empty">No products match this search.</div>}
                             </div>
                             <div className="pricing-offers__actions" style={{ marginTop: 12 }}>
                               <button type="button" className="btn btn-secondary" onClick={() => setExpandedId('')}>Close</button>
