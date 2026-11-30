@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import ReturnOrder, RTVOrder, RTSOrder, CancellationPutaway
+from .models import ReturnOrder, ReplacementOrder, RTVOrder, RTSOrder, CancellationPutaway
 
 class ReturnOrderSerializer(serializers.ModelSerializer):
     # Every field is state a return earns on its own: who may return it, whether
@@ -24,6 +24,22 @@ class RTSOrderSerializer(serializers.ModelSerializer):
         model = RTSOrder
         fields = ['rts_id','order','status','destination_site','created_at']
         read_only_fields = ['rts_id','created_at']
+
+
+class ReplacementOrderSerializer(serializers.ModelSerializer):
+    order_no = serializers.CharField(source='order.order_no', read_only=True)
+    sku_code = serializers.CharField(source='sku.sku_code', read_only=True)
+    sku_name = serializers.CharField(source='sku.name', read_only=True)
+    site_code = serializers.CharField(source='site.code', read_only=True, allow_null=True)
+
+    class Meta:
+        model = ReplacementOrder
+        fields = ['replacement_id', 'order', 'order_no', 'sku', 'sku_code', 'sku_name',
+                  'qty', 'reason', 'status', 'site', 'site_code', 'created_by',
+                  'decided_by', 'issued_at', 'created_at']
+        read_only_fields = ['replacement_id', 'order_no', 'sku_code', 'sku_name',
+                            'site_code', 'status', 'created_by', 'decided_by',
+                            'issued_at', 'created_at']
 
 
 class CancellationPutawaySerializer(serializers.ModelSerializer):

@@ -3,8 +3,11 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction
 
-from .models import ReturnOrder, RTVOrder, RTSOrder, CancellationPutaway
-from .serializers import ReturnOrderSerializer, RTVOrderSerializer, RTSOrderSerializer, CancellationPutawaySerializer
+from .models import ReturnOrder, ReplacementOrder, RTVOrder, RTSOrder, CancellationPutaway
+from .serializers import (ReturnOrderSerializer, ReplacementOrderSerializer,
+                          RTVOrderSerializer, RTSOrderSerializer,
+                          CancellationPutawaySerializer)
+from bounded.iam.permissions import IsAdminUserOrReadOnly
 
 # A return is only worth opening once the goods have actually left the store
 # for the customer, or once the order failed on the way back.
@@ -111,6 +114,13 @@ class ReturnOrderViewSet(viewsets.ModelViewSet):
                 'error': error,
                 'return_id': str(already.return_id),
             }, status=409)
+
+        blocked = list(order.lines.exclude(sku__can_return=True)
+                       .values_list('sku__name', flat=True)[:5])
+        if blocked:
+            return Response(
+                {'error': 'Returns are disabled for: ' + ', '.join(blocked)},
+                status=409)
 
         reason = str(request.data.get('reason') or '').strip()
         if not reason:
@@ -521,3 +531,58 @@ class CancellationPutawayViewSet(viewsets.ModelViewSet):
         putaway.save(update_fields=['status', 'completed_at', 'completed_by', 'updated_at'])
         return Response({'success': True, 'putaway_id': str(putaway.putaway_id), 'status': putaway.status})
 
+
+class ReplacementOrderViewSet(viewsets.ModelViewSet):
+    """Manager-controlled replacements; only eligible products can be used."""
+    queryset = ReplacementOrder.objects.select_related(
+        'order', 'sku', 'site').all()
+    serializer_class = ReplacementOrderSerializer
+    permission_classes = [IsAdminUserOrReadOnly]
+    filterset_fields = ['status', 'order', 'sku', 'site']
+    search_fields = ['order__order_no', 'sku__name', 'sku__sku_code']
+
+    def perform_create(self, serializer):
+        order = serializer.validated_data['order']
+        sku = serializer.validated_data['sku']
+        if not sku.can_replace:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError(
+                {'sku': f'{sku.name} is not enabled for replacements. '
+                        'Enable it in Product policies first.'})
+        uid = getattr(self.request.user, 'user_id', None)
+        serializer.save(
+            created_by=uid, site=getattr(order, 'site', None),
+            status='PENDING')
+
+    @action(detail=True, methods=['post'], url_path='approve')
+    def approve(self, request, pk=None):
+        row = self.get_object()
+        if row.status != 'PENDING':
+            return Response({'error': 'Only a pending replacement can be approved.'},
+                            status=status.HTTP_409_CONFLICT)
+        row.status = 'APPROVED'
+        row.decided_by = getattr(request.user, 'user_id', None)
+        row.save(update_fields=['status', 'decided_by'])
+        return Response(self.get_serializer(row).data)
+
+    @action(detail=True, methods=['post'], url_path='issue')
+    def issue(self, request, pk=None):
+        from django.utils import timezone
+        row = self.get_object()
+        if row.status != 'APPROVED':
+            return Response({'error': 'Approve the replacement before issuing it.'},
+                            status=status.HTTP_409_CONFLICT)
+        row.status = 'ISSUED'
+        row.issued_at = timezone.now()
+        row.save(update_fields=['status', 'issued_at'])
+        return Response(self.get_serializer(row).data)
+
+    @action(detail=True, methods=['post'], url_path='cancel')
+    def cancel(self, request, pk=None):
+        row = self.get_object()
+        if row.status in ('ISSUED', 'CANCELLED'):
+            return Response({'error': 'This replacement is already settled.'},
+                            status=status.HTTP_409_CONFLICT)
+        row.status = 'CANCELLED'
+        row.save(update_fields=['status'])
+        return Response(self.get_serializer(row).data)

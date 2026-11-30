@@ -62,7 +62,9 @@ const MENU_GROUPS = [
     defaultOpen: false,
     items: [
       { id: 'ds-returns', title: 'Returns & QC', view: 'ReturnsView' },
+      { id: 'ds-replacements', title: 'Replacements', view: 'ReplacementOrders' },
       { id: 'ds-cancellation-putaway', title: 'Cancellation Putaway', view: 'CancellationPutawayView' },
+      { id: 'ds-product-policies', title: 'Product policies', view: 'ProductPolicies' },
     ],
   },
   {

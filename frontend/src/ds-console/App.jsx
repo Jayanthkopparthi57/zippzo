@@ -30,6 +30,8 @@ import CashRegisterView from '../views/darkstore/CashRegisterView';
 import NotificationInboxView from '../views/NotificationInboxView';
 import PricingOffersView from '../views/darkstore/PricingOffersView';
 import VendorsView from '../views/VendorsView';
+import ProductPolicies from '../views/darkstore/ProductPolicies';
+import ReplacementOrders from '../views/darkstore/ReplacementOrders';
 
 // Only storage bins remain available from the shared master-data surface in
 // the Dark Store console; catalog/configuration administration belongs to the
@@ -142,9 +144,13 @@ function AppContent({ user, logout }) {
       case 'ds-bins':
         return <MasterDataView initialTab="bins" allowedTabs={['bins']} siteId={site?.site_id || ''} description="Create and manage storage bins at this dark store." darkStoreMode />;
 
-      // Returns & QC
+      // Returns, replacements and manager-controlled product policies
       case 'ds-returns':
         return <ReturnsView />;
+      case 'ds-replacements':
+        return <ReplacementOrders siteId={site?.site_id || ''} />;
+      case 'ds-product-policies':
+        return <ProductPolicies />;
 
       // Rider
       case 'ds-rider-fleet':

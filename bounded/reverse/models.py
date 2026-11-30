@@ -19,6 +19,33 @@ class ReturnOrder(models.Model):
         db_table = 'return_orders'
         ordering = ['-created_at']
 
+class ReplacementOrder(models.Model):
+    """A manager-approved replacement of an order line's product."""
+    STATUS_CHOICES = [('PENDING','Pending'),('APPROVED','Approved'),
+                      ('ISSUED','Issued'),('CANCELLED','Cancelled')]
+    replacement_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey('orders.CustomerOrder', on_delete=models.CASCADE,
+                              related_name='replacements')
+    sku = models.ForeignKey('catalog.Sku', on_delete=models.PROTECT,
+                            related_name='replacement_orders')
+    qty = models.PositiveIntegerField(default=1)
+    reason = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    site = models.ForeignKey('network.Site', on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='replacement_orders')
+    created_by = models.UUIDField(null=True, blank=True)
+    decided_by = models.UUIDField(null=True, blank=True)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'replacement_orders'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.order.order_no} · {self.sku.name} · {self.status}'
+
+
 class RTVOrder(models.Model):
     STATUS_CHOICES = [('PENDING','Pending'),('IN_TRANSIT','In Transit'),('RECEIVED','Received'),('CLOSED','Closed')]
     rtv_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

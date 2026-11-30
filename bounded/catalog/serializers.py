@@ -30,7 +30,9 @@ class SkuSerializer(serializers.ModelSerializer):
         fields = ['sku_id','sku_code','name','ean','category','category_name','source_vendor','source_vendor_name',
                   'sub_category','brand','pack_size',
                   'base_uom','storage_zone','shelf_life_days','is_food','is_hazardous','is_catch_weight',
-                  'is_serialized','is_age_restricted','min_age_years','mrp','hsn_code','weight_g','image_url',
+                  'is_serialized','is_age_restricted','min_age_years',
+                  'can_cancel','can_return','can_replace','policy_notes',
+                  'mrp','hsn_code','weight_g','image_url',
                   'description','ingredients','allergens','storage_notes','nutrition_facts',
                   'status','created_at']
         read_only_fields = ['sku_id','created_at']

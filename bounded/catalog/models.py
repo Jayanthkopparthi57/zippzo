@@ -42,6 +42,12 @@ class Sku(models.Model):
     is_serialized = models.BooleanField(default=False)
     is_age_restricted = models.BooleanField(default=False)
     min_age_years = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Manager-controlled after-sale policy. Cancel/return default to today's
+    # behaviour; replacement is opt-in per product.
+    can_cancel = models.BooleanField(default=True)
+    can_return = models.BooleanField(default=True)
+    can_replace = models.BooleanField(default=False)
+    policy_notes = models.CharField(max_length=240, blank=True)
     mrp = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     hsn_code = models.CharField(max_length=10, blank=True)
     weight_g = models.PositiveIntegerField(null=True, blank=True)
