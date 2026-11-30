@@ -583,7 +583,7 @@ export default function InboundView({
   const subtabs = [
     { id: 'asns', label: darkStoreMode ? 'Consignments' : 'ASNs (Advance Shipping)', count: activeSubtab === 'asns' ? dataList.length : undefined },
     { id: 'received', label: darkStoreMode ? 'Received from App' : 'Received Lines', count: activeSubtab === 'received' ? dataList.length : undefined },
-    { id: 'grns', label: darkStoreMode ? 'Receipts' : 'Inwarding & GRN', count: activeSubtab === 'grns' ? dataList.length : undefined },
+    { id: 'grns', label: darkStoreMode ? 'GRN (Goods Received)' : 'Inwarding & GRN', count: activeSubtab === 'grns' ? dataList.length : undefined },
     { id: 'qc', label: darkStoreMode ? 'Q.C.' : 'QC Inspections', count: activeSubtab === 'qc' ? dataList.length : undefined },
     { id: 'putaway', label: 'Putaway Tasks', count: activeSubtab === 'putaway' ? dataList.length : undefined },
     { id: 'discrepancies', label: darkStoreMode ? 'Receipt Variances' : 'Dock Discrepancies', count: activeSubtab === 'discrepancies' ? dataList.length : undefined },
@@ -678,6 +678,33 @@ export default function InboundView({
       label: 'ASN Ref',
       key: 'asn_no',
       render: (val) => <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{val}</span>,
+    },
+    {
+      label: 'Vendor',
+      key: 'vendor_name',
+      render: (val, row) => (
+        <span>
+          <strong>{val || '—'}</strong>
+          {row?.vendor_code && row.vendor_code !== '—' && (
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-muted)' }}> · {row.vendor_code}</span>
+          )}
+        </span>
+      ),
+    },
+    {
+      label: 'Products',
+      key: 'product_count',
+      render: (val) => <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{val ?? 0}</span>,
+    },
+    {
+      label: 'Units received',
+      key: 'total_received',
+      render: (val) => <span style={{ fontFamily: 'var(--font-mono)' }}>{val ?? 0}</span>,
+    },
+    {
+      label: 'Units accepted',
+      key: 'total_accepted',
+      render: (val) => <span style={{ fontFamily: 'var(--font-mono)' }}>{val ?? 0}</span>,
     },
     {
       label: 'Mode',

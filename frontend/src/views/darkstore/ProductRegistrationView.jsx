@@ -380,7 +380,6 @@ function Registration({ siteId, storeCode }) {
                 <option key={v.vendor_id} value={v.vendor_id}>{v.name}{v.code ? ` · ${v.code}` : ''}</option>
               ))}
             </select>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Links this product to the vendor for receiving and payments.</span>
           </div>
           <div className="form-group">
             <label className="form-label">MRP (₹) *</label>

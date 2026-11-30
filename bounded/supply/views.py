@@ -5,7 +5,8 @@ from rest_framework.permissions import IsAuthenticated, SAFE_METHODS
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from bounded.iam.names import AttributionContextMixin, acting_user_id
 from bounded.iam.permissions import IsAdminUserOrReadOnly, IsFieldSurface
@@ -486,9 +487,18 @@ class AsnLineViewSet(FacilityScopedViewSetMixin, viewsets.ModelViewSet):
 
 class GrnViewSet(FacilityScopedViewSetMixin, AttributionContextMixin, viewsets.ModelViewSet):
     facility_relation = 'asn__dest_site'
-    queryset = Grn.objects.select_related('asn', 'asn__dest_site').all()
+    queryset = Grn.objects.select_related('asn', 'asn__dest_site', 'asn__source_vendor').all()
     serializer_class = GrnSerializer
     attribution_fields = ('created_by', 'received_by')
+
+    def get_queryset(self):
+        # Vendor and quantity totals power the GRN management table so the
+        # operator can see which supplier sent what without opening each note.
+        return super().get_queryset().annotate(
+            product_count_annotated=Count('lines', distinct=True),
+            total_received_annotated=Coalesce(Sum('lines__received_qty'), 0),
+            total_accepted_annotated=Coalesce(Sum('lines__accepted_qty'), 0),
+        ).order_by('-created_at')
 
     def get_permissions(self):
         if self.request.method in SAFE_METHODS:

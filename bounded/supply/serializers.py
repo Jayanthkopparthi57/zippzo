@@ -122,10 +122,16 @@ class GrnSerializer(serializers.ModelSerializer):
     # previously rendered blank because only the UUIDs were exposed.
     asn_no = serializers.CharField(source='asn.asn_no', read_only=True)
     dest_site_code = serializers.CharField(source='asn.dest_site.code', read_only=True)
+    vendor_name = serializers.SerializerMethodField()
+    vendor_code = serializers.SerializerMethodField()
+    product_count = serializers.SerializerMethodField()
+    total_received = serializers.SerializerMethodField()
+    total_accepted = serializers.SerializerMethodField()
 
     class Meta:
         model = Grn
-        fields = ['grn_id','grn_no','asn','asn_no','dest_site_code','mode','batch_code','status',
+        fields = ['grn_id','grn_no','asn','asn_no','dest_site_code','vendor_name','vendor_code',
+                  'product_count','total_received','total_accepted','mode','batch_code','status',
                   'has_discrepancy','created_by','created_by_name',
                   'received_by','received_by_name','manual_entry_by','manual_entry_reason','manual_entry_at',
                   'completed_at','created_at']
@@ -141,6 +147,29 @@ class GrnSerializer(serializers.ModelSerializer):
 
     def get_received_by_name(self, obj):
         return display_name(self.context.get('user_map'), obj.received_by)
+
+    def get_vendor_name(self, obj):
+        vendor = obj.asn.source_vendor if obj.asn_id else None
+        return vendor.name if vendor and vendor.name else '—'
+
+    def get_vendor_code(self, obj):
+        vendor = obj.asn.source_vendor if obj.asn_id else None
+        return vendor.code if vendor and vendor.code else '—'
+
+    def get_product_count(self, obj):
+        if hasattr(obj, 'product_count_annotated'):
+            return obj.product_count_annotated
+        return obj.lines.count()
+
+    def get_total_received(self, obj):
+        if hasattr(obj, 'total_received_annotated'):
+            return str(obj.total_received_annotated)
+        return str(sum((line.received_qty for line in obj.lines.all()), 0) or 0)
+
+    def get_total_accepted(self, obj):
+        if hasattr(obj, 'total_accepted_annotated'):
+            return str(obj.total_accepted_annotated)
+        return str(sum((line.accepted_qty for line in obj.lines.all()), 0) or 0)
 
 class GrnLineSerializer(serializers.ModelSerializer):
     sku_code = serializers.CharField(source='sku.sku_code', read_only=True)
