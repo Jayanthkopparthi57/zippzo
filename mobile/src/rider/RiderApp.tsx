@@ -111,16 +111,22 @@ const [myPos, setMyPos] = useState<{ lat: number; lng: number } | null>(null);
   const [tab, setTab] = useState<'home' | 'jobs' | 'money' | 'history' | 'profile'>('home');
   const [scanner, setScanner] = useState<null | 'activation'>(null);
   const [podTask, setPodTask] = useState<Task | null>(null);
+  const [salaryRequests, setSalaryRequests] = useState<any[]>([]);
 
   const load = useCallback(async () => {
     try {
       const snapshot = await api.riderSummary();
       setSummary(snapshot);
       if (snapshot?.has_profile) {
-        const rows = await api.deliveryTasks({});
+        const [rows, requests] = await Promise.all([
+          api.deliveryTasks({}),
+          api.riderSalaryRequests().catch(() => []),
+        ]);
         setTasks(Array.isArray(rows) ? rows : []);
+        setSalaryRequests(Array.isArray(requests) ? requests : []);
       } else {
         setTasks([]);
+        setSalaryRequests([]);
       }
       setError('');
     } catch (err) {
@@ -207,6 +213,34 @@ const [myPos, setMyPos] = useState<{ lat: number; lng: number } | null>(null);
     } finally {
       setBusy(false);
     }
+  };
+
+  const requestSalary = () => {
+    const pending = Number(stats.earnings_pending || 0);
+    if (pending <= 0) {
+      setError('No pending earnings to request right now.');
+      return;
+    }
+    const open = salaryRequests.find((r: any) => r.status === 'PENDING' || r.status === 'APPROVED');
+    if (open) {
+      setError('You already have an open salary request. Wait for the DS to decide.');
+      return;
+    }
+    Alert.alert(
+      'Request salary',
+      `Request ${money(pending)} for delivery? The DS will review and pay only after approving.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Request',
+          onPress: () => withBusy(async () => {
+            await api.riderRequestSalary({ amount: pending, notes: 'Salary request from app' });
+            flash('Salary request sent. You will be paid after DS approval.');
+            await load();
+          }, 'Could not send your salary request.'),
+        },
+      ],
+    );
   };
 
   const accept = (task: Task) => withBusy(async () => {
@@ -581,6 +615,17 @@ const [myPos, setMyPos] = useState<{ lat: number; lng: number } | null>(null);
               <Row label="Pending payout" value={money(stats.earnings_pending)} />
             </View>
 
+            <TouchableOpacity
+              style={s.primaryBtn}
+              disabled={busy || !(Number(stats.earnings_pending || 0) > 0)}
+              onPress={requestSalary}
+            >
+              <Text style={s.primaryBtnText}>Request my salary</Text>
+            </TouchableOpacity>
+            <Text style={s.listSub}>
+              Salary is paid only after you request it and the dark store approves it.
+            </Text>
+
             {(summary.earnings || []).length ? (
               <View style={s.panel}>
                 {(summary.earnings || []).map((earning: any) => (
@@ -598,6 +643,26 @@ const [myPos, setMyPos] = useState<{ lat: number; lng: number } | null>(null);
                 <Text style={s.emptyText}>
                   A ride pays its delivery fee when you close the delivery.
                 </Text>
+              </View>
+            )}
+
+            <SectionHead title="Salary requests" />
+            {salaryRequests.length ? (
+              <View style={s.panel}>
+                {salaryRequests.map((req: any) => (
+                  <View key={req.request_id} style={s.listRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.listTitle}>{money(req.amount)}</Text>
+                      <Text style={s.listSub}>
+                        {when(req.requested_at)} · {titleCase(req.status)}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={s.emptyCard}>
+                <Text style={s.emptyText}>No salary requests yet.</Text>
               </View>
             )}
 

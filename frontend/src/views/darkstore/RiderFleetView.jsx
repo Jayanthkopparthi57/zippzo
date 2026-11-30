@@ -9,7 +9,7 @@
  */
 import React, { useState } from 'react';
 import {
-  Activity, BadgeIndianRupee, Bike, MapPin, RefreshCw, AlertTriangle,
+  Activity, BadgeIndianRupee, Bike, Clock3, MapPin, RefreshCw, AlertTriangle,
   Wifi, WifiOff, Users2, Wallet,
 } from 'lucide-react';
 import StoreGate, { StoreBadge } from './StoreGate';
@@ -19,6 +19,7 @@ import {
 import { fetchApi, postApi } from '../../api/client';
 import { useToast } from '../../components/ui/Toast';
 import RiderAdminPanel from './RiderAdminPanel';
+import RiderSalaryRequests from './RiderSalaryRequests';
 import VendorsView from '../VendorsView';
 import '../../styles/vendors.css';
 
@@ -209,12 +210,14 @@ export default function RiderFleetView() {
         <button type="button" role="tab" aria-selected={tab === 'live'} className={tab === 'live' ? 'active' : ''} onClick={() => setTab('live')}><Activity size={15} /> Live board</button>
         <button type="button" role="tab" aria-selected={tab === 'riders'} className={tab === 'riders' ? 'active' : ''} onClick={() => setTab('riders')}><Users2 size={15} /> Riders</button>
         <button type="button" role="tab" aria-selected={tab === 'rates'} className={tab === 'rates' ? 'active' : ''} onClick={() => setTab('rates')}><BadgeIndianRupee size={15} /> Rate card</button>
+        <button type="button" role="tab" aria-selected={tab === 'requests'} className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}><Clock3 size={15} /> Salary requests</button>
         <button type="button" role="tab" aria-selected={tab === 'pay'} className={tab === 'pay' ? 'active' : ''} onClick={() => setTab('pay')}><Wallet size={15} /> Salary &amp; payouts</button>
       </div>
 
       {tab === 'live' && <LiveBoard />}
       {tab === 'riders' && <RiderAdminPanel section="roster" siteId={siteId} storeCode={storeCode} />}
       {tab === 'rates' && <RiderAdminPanel section="rates" siteId={siteId} storeCode={storeCode} />}
+      {tab === 'requests' && <RiderSalaryRequests onGoPay={() => setTab('pay')} />}
       {tab === 'pay' && <VendorsView mode="DS" initialTab="salaries" embedded />}
     </div>
   );

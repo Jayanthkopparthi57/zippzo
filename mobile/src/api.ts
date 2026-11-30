@@ -680,6 +680,17 @@ export const api = {
   riderDoorPaymentStatus: (taskId: string) =>
     request<any>(`/delivery/delivery-tasks/${encodeURIComponent(taskId)}/payment-status/`),
 
+  /** My salary requests raised from the app. */
+  riderSalaryRequests: () =>
+    request<any>('/money/rider-salary-requests/').then((body) => extractList<any>(body)),
+
+  /** Raise a payout request. DS must approve before any salary is paid. */
+  riderRequestSalary: (payload: { amount: number; notes?: string }) =>
+    request<any>('/money/rider-salary-requests/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   // ---------- Inventory actions (associate) ----------
   relocateStock: (payload: Record<string, unknown>) =>
     request<any>('/inventory/relocate', { method: 'POST', body: JSON.stringify(payload) }),

@@ -5,7 +5,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from bounded.iam.permissions import IsAdminUserOrReadOnly
@@ -13,18 +13,28 @@ from . import payouts
 from .cashfree_payouts import CashfreePayoutError
 from .models import (Payment, CancelIntent, Refund, RefundDecision, CashMovement,
                      RiderCustodyState, RiderEarnings, RiderPayout,
-                     EmployeeBankDetail, SalaryPayment, DeliveryPricingRule)
+                     EmployeeBankDetail, SalaryPayment, RiderSalaryRequest, DeliveryPricingRule)
 from .serializers import (PaymentSerializer, CancelIntentSerializer,
                           RefundSerializer, RefundDecisionSerializer,
                           CashMovementSerializer, RiderCustodyStateSerializer,
                           RiderEarningsSerializer, RiderPayoutSerializer,
                           EmployeeBankDetailSerializer, SalaryPaymentSerializer,
-                          DeliveryPricingRuleSerializer)
+                          RiderSalaryRequestSerializer, DeliveryPricingRuleSerializer)
 
 
 def _is_admin(user):
     from bounded.ds_ops.access import is_superuser
     return is_superuser(user) or getattr(user, 'role', '') == 'ADMIN'
+
+
+def _approved_rider_request(record):
+    """A rider salary may only be paid against an approved rider request."""
+    from bounded.delivery.models import RiderProfile
+    if not RiderProfile.objects.filter(user_id=record.user_id).exists():
+        # Not a rider: the request rule does not apply.
+        return True
+    return RiderSalaryRequest.objects.filter(
+        salary_payment=record, status='APPROVED').first()
 
 
 def _can_move_cash(user):
@@ -692,6 +702,9 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
         if record.payout_channel == 'CASHFREE' and record.payout_status in ('PENDING', 'SUCCESS'):
             return Response({'error': 'This salary has already been sent to Cashfree.'},
                             status=status.HTTP_409_CONFLICT)
+        if not _approved_rider_request(record):
+            return Response({'error': 'Rider salary can only be paid after the rider requests it and DS approves it.'},
+                            status=status.HTTP_409_CONFLICT)
         detail = EmployeeBankDetail.objects.filter(user=record.user).first()
         upi_id = (detail.upi_id or '').strip() if detail else ''
         bank_ready = bool(detail and detail.bank_account_number and detail.ifsc)
@@ -718,6 +731,11 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
         for key, value in values.items():
             setattr(record, key, value)
         record.save(update_fields=list(values))
+        if values.get('payout_status') == 'SUCCESS':
+            linked = _approved_rider_request(record)
+            if linked:
+                linked.status = 'PAID'
+                linked.save(update_fields=['status'])
         return Response(self.get_serializer(record).data)
 
     @action(detail=True, methods=['post'], url_path='mark-paid')
@@ -726,6 +744,9 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
         record = self.get_object()
         if record.status == 'PAID' and record.payout_channel == 'CASH':
             return Response({'error': 'This salary is already marked as paid in cash.'},
+                            status=status.HTTP_409_CONFLICT)
+        if not _approved_rider_request(record):
+            return Response({'error': 'Rider salary can only be paid after the rider requests it and DS approves it.'},
                             status=status.HTTP_409_CONFLICT)
         reference = str(request.data.get('reference') or '').strip()
         record.status = 'PAID'
@@ -736,6 +757,10 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
         record.payout_completed_at = timezone.now()
         record.save(update_fields=['status', 'payout_channel', 'payout_status',
                                    'payout_reference', 'payout_error', 'payout_completed_at'])
+        linked = _approved_rider_request(record)
+        if linked:
+            linked.status = 'PAID'
+            linked.save(update_fields=['status'])
         return Response(self.get_serializer(record).data)
 
     @action(detail=True, methods=['post'], url_path='sync-payout')
@@ -752,3 +777,85 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
             setattr(record, key, value)
         record.save(update_fields=list(values))
         return Response(self.get_serializer(record).data)
+
+class RiderSalaryRequestViewSet(viewsets.ModelViewSet):
+    """Rider-raised salary requests; DS approves and only then pays."""
+    queryset = RiderSalaryRequest.objects.select_related('rider', 'rider__user', 'site').all()
+    serializer_class = RiderSalaryRequestSerializer
+    filterset_fields = ['rider', 'site', 'status']
+    search_fields = ['rider__name', 'rider__user__email']
+    ordering_fields = ['requested_at', 'amount']
+
+    def _is_decision_maker(self, user):
+        from bounded.ds_ops.access import is_superuser
+        return is_superuser(user) or getattr(user, 'role', '') in ('SUPER_ADMIN', 'OPS_MANAGER', 'ADMIN')
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self._is_decision_maker(self.request.user):
+            return qs
+        profile = getattr(self.request.user, 'rider_profile', None)
+        return qs.filter(rider=profile) if profile else qs.none()
+
+    def perform_create(self, serializer):
+        profile = getattr(self.request.user, 'rider_profile', None)
+        if profile is None:
+            raise PermissionDenied('Only a rider can raise a salary request.')
+        amount = serializer.validated_data.get('amount')
+        if amount is None or amount <= 0:
+            raise ValidationError({'amount': 'Request amount must be greater than zero.'})
+        if RiderSalaryRequest.objects.filter(rider=profile, status__in=('PENDING', 'APPROVED')).exists():
+            raise ValidationError('You already have an open salary request.')
+        serializer.save(rider=profile, site=profile.current_site)
+
+    def perform_update(self, serializer):
+        if not self._is_decision_maker(self.request.user):
+            raise PermissionDenied('Only DS administrators can change a salary request.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if not self._is_decision_maker(self.request.user):
+            raise PermissionDenied('Only DS administrators can remove a salary request.')
+        instance.delete()
+
+    @action(detail=True, methods=['post'], url_path='approve')
+    def approve(self, request, pk=None):
+        if not self._is_decision_maker(request.user):
+            raise PermissionDenied('Only DS administrators can approve salary requests.')
+        row = self.get_object()
+        if row.status != 'PENDING':
+            return Response({'error': 'Only a pending request can be approved.'}, status=status.HTTP_409_CONFLICT)
+        payment = SalaryPayment.objects.create(
+            user=row.rider.user, site=row.site or row.rider.current_site,
+            amount=row.amount, period_start=row.period_start, period_end=row.period_end,
+            status='PENDING', reference=f'REQ-{str(row.request_id).replace("-", "")[:12].upper()}',
+            notes=f'Approved rider salary request - {row.notes or ""}'.strip(),
+            created_by=getattr(request.user, 'user_id', None))
+        row.status = 'APPROVED'
+        row.salary_payment = payment
+        row.decided_at = timezone.now()
+        row.decided_by = getattr(request.user, 'user_id', None)
+        row.save(update_fields=['status', 'salary_payment', 'decided_at', 'decided_by'])
+        return Response(self.get_serializer(row).data)
+
+    @action(detail=True, methods=['post'], url_path='reject')
+    def reject(self, request, pk=None):
+        if not self._is_decision_maker(request.user):
+            raise PermissionDenied('Only DS administrators can reject salary requests.')
+        row = self.get_object()
+        if row.status != 'PENDING':
+            return Response({'error': 'Only a pending request can be rejected.'}, status=status.HTTP_409_CONFLICT)
+        row.status = 'REJECTED'
+        row.rejection_reason = str(request.data.get('reason') or '')[:240]
+        row.decided_at = timezone.now()
+        row.decided_by = getattr(request.user, 'user_id', None)
+        row.save(update_fields=['status', 'rejection_reason', 'decided_at', 'decided_by'])
+        return Response(self.get_serializer(row).data)
+
+    @action(detail=True, methods=['post'], url_path='sync-status')
+    def sync_status(self, request, pk=None):
+        row = self.get_object()
+        if row.salary_payment_id and row.salary_payment.status in ('PAID', 'COMPLETE') and row.status != 'PAID':
+            row.status = 'PAID'
+            row.save(update_fields=['status'])
+        return Response(self.get_serializer(row).data)

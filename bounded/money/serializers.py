@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from .models import (Payment, CancelIntent, Refund, RefundDecision, CashMovement,
-                     RiderCustodyState, RiderEarnings, RiderPayout,
+                     RiderCustodyState, RiderEarnings, RiderPayout, RiderSalaryRequest,
                      EmployeeBankDetail, SalaryPayment, DeliveryPricingRule)
 
 class EmployeeBankDetailSerializer(serializers.ModelSerializer):
@@ -13,6 +13,20 @@ class EmployeeBankDetailSerializer(serializers.ModelSerializer):
                   'bank_account_number', 'ifsc', 'account_holder_name', 'pan',
                   'upi_id', 'updated_at']
         read_only_fields = ['detail_id', 'employee_name', 'email', 'updated_at']
+
+
+class RiderSalaryRequestSerializer(serializers.ModelSerializer):
+    rider_name = serializers.CharField(source='rider.name', read_only=True)
+    site_code = serializers.CharField(source='site.code', read_only=True, allow_null=True)
+
+    class Meta:
+        model = RiderSalaryRequest
+        fields = ['request_id', 'rider', 'rider_name', 'site', 'site_code', 'amount',
+                  'period_start', 'period_end', 'status', 'notes', 'rejection_reason',
+                  'requested_at', 'decided_at', 'decided_by', 'salary_payment']
+        read_only_fields = ['request_id', 'rider', 'rider_name', 'site_code', 'status',
+                            'rejection_reason', 'requested_at', 'decided_at', 'decided_by',
+                            'salary_payment']
 
 
 class SalaryPaymentSerializer(serializers.ModelSerializer):

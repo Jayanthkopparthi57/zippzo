@@ -150,6 +150,35 @@ class RiderPayout(models.Model):
         return f'Payout {self.payout_id} · {self.rider_id} · {self.amount}'
 
 
+class RiderSalaryRequest(models.Model):
+    """A rider-raised payout request. No rider salary is paid without one."""
+    STATUS_CHOICES = [('PENDING', 'Pending'), ('APPROVED', 'Approved'),
+                      ('PAID', 'Paid'), ('REJECTED', 'Rejected')]
+    request_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    rider = models.ForeignKey('delivery.RiderProfile', on_delete=models.CASCADE,
+                              related_name='salary_requests')
+    site = models.ForeignKey('network.Site', on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='rider_salary_requests')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    period_start = models.DateField(null=True, blank=True)
+    period_end = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    notes = models.TextField(blank=True)
+    rejection_reason = models.CharField(max_length=240, blank=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.UUIDField(null=True, blank=True)
+    salary_payment = models.OneToOneField('SalaryPayment', on_delete=models.SET_NULL,
+                                          null=True, blank=True, related_name='rider_request')
+
+    class Meta:
+        db_table = 'rider_salary_requests'
+        ordering = ['-requested_at']
+
+    def __str__(self):
+        return f'{self.rider.name} · {self.amount} · {self.status}'
+
+
 class EmployeeBankDetail(models.Model):
     """Payout beneficiary details for a staff member, maintained by an admin."""
     detail_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
