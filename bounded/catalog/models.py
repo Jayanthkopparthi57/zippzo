@@ -26,6 +26,10 @@ class Sku(models.Model):
     name = models.CharField(max_length=200)
     ean = models.CharField(max_length=50, unique=True, null=True, blank=True)
     category = models.ForeignKey(SkuCategory, null=True, blank=True, on_delete=models.SET_NULL, related_name='skus')
+    # The supplier of this product. Kept as a real FK so product registration
+    # and vendor registration can show each other's linked records.
+    source_vendor = models.ForeignKey('supply.Vendor', null=True, blank=True,
+                                      on_delete=models.SET_NULL, related_name='skus')
     sub_category = models.CharField(max_length=100, blank=True)
     brand = models.CharField(max_length=60, blank=True)
     pack_size = models.CharField(max_length=30, blank=True)

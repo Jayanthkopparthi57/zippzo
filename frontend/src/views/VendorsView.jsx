@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BadgeIndianRupee, Building2, CheckCircle2, Clock3, Download, Pencil, Plus,
-  Search, Trash2, Users2, Wallet,
+  BadgeIndianRupee, Building2, CheckCircle2, Clock3, Download, Link2, Pencil,
+  Plus, Search, Trash2, Users2, Wallet,
 } from 'lucide-react';
 import { fetchApi, postApi, patchApi, deleteApi, describeError } from '../api/client';
 import '../styles/vendors.css';
@@ -58,6 +58,8 @@ export default function VendorsView({ mode = 'MH', siteLabel = '', initialTab = 
   const [paymentForm, setPaymentForm] = useState(emptyPayment());
   const [editingPayment, setEditingPayment] = useState(null);
   const [vendorSearch, setVendorSearch] = useState('');
+  const [linkedVendor, setLinkedVendor] = useState(null);
+  const [linkedDetails, setLinkedDetails] = useState(null);
   const [paymentSearch, setPaymentSearch] = useState('');
   const [salarySearch, setSalarySearch] = useState('');
 
@@ -186,6 +188,17 @@ export default function VendorsView({ mode = 'MH', siteLabel = '', initialTab = 
     } catch (err) {
       setError(describeError(err) || 'Could not save bank details.');
     } finally { setBusy(false); }
+  };
+
+  const openLinked = async (row) => {
+    setBusyId(`linked-${row.vendor_id}`);
+    setError('');
+    try {
+      const result = await fetchApi(`/supply/vendors/${row.vendor_id}/details/`);
+      setLinkedVendor(row);
+      setLinkedDetails(result);
+    } catch (err) { setError(describeError(err) || 'Could not load linked records.'); }
+    finally { setBusyId(''); }
   };
 
   const startEditVendor = (row) => {
@@ -419,6 +432,7 @@ export default function VendorsView({ mode = 'MH', siteLabel = '', initialTab = 
                       <td><Pill tone={row.payment_status === 'PAID' ? 'success' : 'warning'}>{row.payment_status === 'PAID' ? 'Complete' : 'Pending'}</Pill></td>
                       <td><Pill tone={row.status === 'ACTIVE' ? 'success' : 'danger'}>{row.status}</Pill></td>
                       <td className="vend-actions">
+                        <button type="button" title="Linked products & payments" disabled={Boolean(busyId)} onClick={() => openLinked(row)}><Link2 size={13} /></button>
                         <button type="button" title="Edit" onClick={() => startEditVendor(row)}><Pencil size={13} /></button>
                         <button type="button" title="Delete" onClick={() => removeVendor(row)}><Trash2 size={13} /></button>
                       </td>
@@ -635,6 +649,49 @@ export default function VendorsView({ mode = 'MH', siteLabel = '', initialTab = 
             <div className="vend-card__foot">Showing {filteredSalaries.length} of {salaries.length} salary records</div>
           </section>
         </>
+      )}
+
+      {linkedVendor && (
+        <div className="modal-backdrop" onClick={() => { setLinkedVendor(null); setLinkedDetails(null); }}>
+          <div className="modal-box" onClick={(event) => event.stopPropagation()} style={{ maxWidth: 860 }}>
+            <div className="modal-header">
+              <div className="modal-title">Linked records · {linkedVendor.name}</div>
+              <button type="button" className="btn-ui neutral" onClick={() => { setLinkedVendor(null); setLinkedDetails(null); }}>Close</button>
+            </div>
+            <div style={{ padding: 16 }}>
+              <div className="vend-kpis" style={{ marginBottom: 16 }}>
+                <div className="vend-kpi"><Building2 size={18} /><span>Linked products</span><strong>{linkedDetails?.products?.length || 0}</strong></div>
+                <div className="vend-kpi"><Download size={18} /><span>Received via ASN</span><strong>{linkedDetails?.received_products?.length || 0}</strong></div>
+                <div className="vend-kpi vend-kpi--green"><CheckCircle2 size={18} /><span>Paid</span><strong>{money(linkedDetails?.totals?.paid)}</strong></div>
+                <div className="vend-kpi vend-kpi--amber"><Clock3 size={18} /><span>Pending</span><strong>{money(linkedDetails?.totals?.pending)}</strong></div>
+              </div>
+              <h4 style={{ margin: '4px 0 8px', fontSize: 13 }}>Products supplied</h4>
+              <div className="vend-table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+                <table className="vend-table" style={{ minWidth: 520 }}>
+                  <thead><tr><th>SKU</th><th>Name</th><th>Status</th><th>MRP</th></tr></thead>
+                  <tbody>
+                    {(linkedDetails?.products || []).map((p) => (
+                      <tr key={p.sku_id}><td className="vend-mono">{p.sku_code}</td><td>{p.name}</td><td>{p.status}</td><td>{money(p.mrp)}</td></tr>
+                    ))}
+                    {!linkedDetails?.products?.length && <tr><td colSpan={4} className="vend-empty">No products linked yet. Set this vendor in Product Registration.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <h4 style={{ margin: '16px 0 8px', fontSize: 13 }}>Payments</h4>
+              <div className="vend-table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+                <table className="vend-table" style={{ minWidth: 520 }}>
+                  <thead><tr><th>Date</th><th>Amount</th><th>Status</th><th>Reference</th><th>Payout</th></tr></thead>
+                  <tbody>
+                    {(linkedDetails?.payments || []).map((p) => (
+                      <tr key={p.payment_id}><td>{p.payment_date}</td><td className="vend-mono">{money(p.amount)}</td><td>{p.status}</td><td>{p.reference || '—'}</td><td>{p.payout_channel}</td></tr>
+                    ))}
+                    {!linkedDetails?.payments?.length && <tr><td colSpan={5} className="vend-empty">No payments recorded for this vendor.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

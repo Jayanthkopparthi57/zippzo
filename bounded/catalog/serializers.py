@@ -23,10 +23,12 @@ class SkuCategorySerializer(serializers.ModelSerializer):
 
 class SkuSerializer(serializers.ModelSerializer):
     category_name = serializers.SerializerMethodField()
+    source_vendor_name = serializers.CharField(source='source_vendor.name', read_only=True, allow_null=True)
 
     class Meta:
         model = Sku
-        fields = ['sku_id','sku_code','name','ean','category','category_name','sub_category','brand','pack_size',
+        fields = ['sku_id','sku_code','name','ean','category','category_name','source_vendor','source_vendor_name',
+                  'sub_category','brand','pack_size',
                   'base_uom','storage_zone','shelf_life_days','is_food','is_hazardous','is_catch_weight',
                   'is_serialized','is_age_restricted','min_age_years','mrp','hsn_code','weight_g','image_url',
                   'description','ingredients','allergens','storage_notes','nutrition_facts',

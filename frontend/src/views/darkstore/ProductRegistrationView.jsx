@@ -14,6 +14,7 @@ const emptyForm = (scan = '') => ({
   brand: '',
   packSize: '',
   category: '',
+  vendor: '',
   mrp: '',
   price: '',
   imageUrl: '',
@@ -37,6 +38,10 @@ function Registration({ siteId, storeCode }) {
   );
   const { data: categoryRows } = useAsyncData(
     () => fetchApi('/catalog/categories/?page_size=500').then((r) => asList(r, '/catalog/categories')),
+    [],
+  );
+  const { data: vendorRows } = useAsyncData(
+    () => fetchApi('/supply/vendors/?page_size=500').then((r) => asList(r, '/supply/vendors')),
     [],
   );
   const { data: binRows } = useAsyncData(
@@ -133,6 +138,7 @@ function Registration({ siteId, storeCode }) {
           brand: existing.brand || '',
           packSize: existing.pack_size || '',
           category: existing.category || '',
+          vendor: existing.source_vendor || '',
           mrp: existing.mrp || listing.mrp || '',
           price: listing.price || '',
           imageUrl: profilePhotos[0] || '',
@@ -191,6 +197,7 @@ function Registration({ siteId, storeCode }) {
         brand: form.brand.trim(),
         pack_size: form.packSize.trim(),
         category: form.category || null,
+        source_vendor: form.vendor || null,
         mrp: mrp.toFixed(2),
         image_url: form.imageUrl.trim(),
         status: 'ACTIVE',
@@ -266,6 +273,7 @@ function Registration({ siteId, storeCode }) {
           batch_number: `S-${Date.now()}`.slice(0, 40),
           inbound_type: 'SCAN',
           inbound_ref: skuCode,
+          source_vendor_id: form.vendor || null,
           bucket: 'Good',
           status: 'AVAILABLE',
         });
@@ -363,6 +371,16 @@ function Registration({ siteId, storeCode }) {
                 <option key={c.category_id} value={c.category_id}>{c.name}</option>
               ))}
             </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Supplier / Vendor</label>
+            <select className="form-input" value={form.vendor} onChange={(e) => set('vendor', e.target.value)}>
+              <option value="">— No vendor —</option>
+              {(vendorRows || []).map((v) => (
+                <option key={v.vendor_id} value={v.vendor_id}>{v.name}{v.code ? ` · ${v.code}` : ''}</option>
+              ))}
+            </select>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Links this product to the vendor for receiving and payments.</span>
           </div>
           <div className="form-group">
             <label className="form-label">MRP (₹) *</label>

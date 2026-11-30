@@ -170,6 +170,29 @@ class VendorViewSet(viewsets.ModelViewSet):
     filterset_fields = ['status']
     search_fields = ['code', 'name']
 
+    @action(detail=True, methods=['get'], url_path='details')
+    def details(self, request, pk=None):
+        """Products linked to this vendor, plus its payment history."""
+        from bounded.catalog.models import Sku
+        vendor = self.get_object()
+        fields = ['sku_id', 'sku_code', 'name', 'status', 'mrp']
+        linked = list(Sku.objects.filter(source_vendor=vendor).values(*fields)[:500])
+        received = list(Sku.objects.filter(asn_lines__asn__source_vendor=vendor)
+                        .distinct().values(*fields)[:500])
+        payments = VendorPayment.objects.filter(vendor=vendor).values(
+            'payment_id', 'amount', 'status', 'payment_date', 'reference',
+            'payout_status', 'payout_channel')
+        rows = list(payments[:500])
+        paid = VendorPayment.objects.filter(vendor=vendor, status='COMPLETE').aggregate(total=Sum('amount'))['total']
+        pending = VendorPayment.objects.filter(vendor=vendor, status='PENDING').aggregate(total=Sum('amount'))['total']
+        return Response({
+            'vendor': {'vendor_id': str(vendor.vendor_id), 'name': vendor.name, 'code': vendor.code},
+            'products': linked,
+            'received_products': received,
+            'payments': rows,
+            'totals': {'paid': paid or 0, 'pending': pending or 0, 'count': len(rows)},
+        })
+
 class VendorPaymentViewSet(viewsets.ModelViewSet):
     """Vendor payments are shared master-finance records for MH and DS."""
     queryset = VendorPayment.objects.select_related('vendor').all()
@@ -354,6 +377,9 @@ class AsnViewSet(FacilityScopedViewSetMixin, AttributionContextMixin, viewsets.M
                     bucket='QC_HOLD',
                     status='AVAILABLE',
                 )
+                if asn.source_vendor_id and asn_line.sku_id and not asn_line.sku.source_vendor_id:
+                    asn_line.sku.source_vendor_id = asn.source_vendor_id
+                    asn_line.sku.save(update_fields=['source_vendor'])
             grn_lines.append(GrnLine.objects.create(
                 grn=grn,
                 asn_line=asn_line,

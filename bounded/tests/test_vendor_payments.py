@@ -3,6 +3,8 @@
 Reads are available to every authenticated operator; writes are restricted to
 SUPER_ADMIN / OPS_MANAGER, matching the existing supplier master contract.
 """
+from decimal import Decimal
+
 from django.contrib.auth.hashers import make_password
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -49,6 +51,21 @@ class VendorPaymentTests(TestCase):
         listed = self.client.get('/api/supply/vendor-payments/')
         self.assertEqual(200, listed.status_code)
         self.assertEqual('ABC Traders', listed.data['results'][0]['vendor_name'])
+
+    def test_vendor_details_link_products_and_payments(self):
+        from bounded.catalog.models import Sku, SkuCategory
+        vendor = Vendor.objects.create(code='V-LINK', name='Linked Vendor')
+        category = SkuCategory.objects.create(name='Linked Category')
+        Sku.objects.create(sku_code='LNK-1', name='Linked product', category=category,
+                           source_vendor=vendor, status='ACTIVE')
+        VendorPayment.objects.create(
+            vendor=vendor, amount=Decimal('2500.00'), status='COMPLETE',
+            payment_date='2026-11-25')
+        response = self.client.get(f'/api/supply/vendors/{vendor.vendor_id}/details/')
+        self.assertEqual(200, response.status_code, response.data)
+        self.assertEqual('Linked product', response.data['products'][0]['name'])
+        self.assertEqual(1, response.data['totals']['count'])
+        self.assertEqual(2500.0, float(response.data['totals']['paid']))
 
     def test_staff_can_read_but_not_write(self):
         self.client.force_authenticate(self.staff)
