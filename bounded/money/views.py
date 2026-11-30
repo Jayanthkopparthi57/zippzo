@@ -27,12 +27,15 @@ def _is_admin(user):
     return is_superuser(user) or getattr(user, 'role', '') == 'ADMIN'
 
 
-def _approved_rider_request(record):
-    """A rider salary may only be paid against an approved rider request."""
+def _is_rider_salary(record):
     from bounded.delivery.models import RiderProfile
-    if not RiderProfile.objects.filter(user_id=record.user_id).exists():
-        # Not a rider: the request rule does not apply.
-        return True
+    return RiderProfile.objects.filter(user_id=record.user_id).exists()
+
+
+def _approved_rider_request(record):
+    """Approved request linked to this payment, or None (also for non-riders)."""
+    if not _is_rider_salary(record):
+        return None
     return RiderSalaryRequest.objects.filter(
         salary_payment=record, status='APPROVED').first()
 
@@ -702,7 +705,7 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
         if record.payout_channel == 'CASHFREE' and record.payout_status in ('PENDING', 'SUCCESS'):
             return Response({'error': 'This salary has already been sent to Cashfree.'},
                             status=status.HTTP_409_CONFLICT)
-        if not _approved_rider_request(record):
+        if _is_rider_salary(record) and not _approved_rider_request(record):
             return Response({'error': 'Rider salary can only be paid after the rider requests it and DS approves it.'},
                             status=status.HTTP_409_CONFLICT)
         detail = EmployeeBankDetail.objects.filter(user=record.user).first()
@@ -745,7 +748,7 @@ class SalaryPaymentViewSet(viewsets.ModelViewSet):
         if record.status == 'PAID' and record.payout_channel == 'CASH':
             return Response({'error': 'This salary is already marked as paid in cash.'},
                             status=status.HTTP_409_CONFLICT)
-        if not _approved_rider_request(record):
+        if _is_rider_salary(record) and not _approved_rider_request(record):
             return Response({'error': 'Rider salary can only be paid after the rider requests it and DS approves it.'},
                             status=status.HTTP_409_CONFLICT)
         reference = str(request.data.get('reference') or '').strip()
