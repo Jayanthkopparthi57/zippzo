@@ -6,7 +6,7 @@ import {
 import { fetchApi, postApi, patchApi, describeError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 
-const VEHICLES = ['BIKE', 'SCOOTER', 'CYCLE', 'MINI_VAN'];
+const VEHICLES = ['BIKE', 'SCOOTY', 'EV'];
 const emptyRider = () => ({
   full_name: '', email: '', phone: '', password: '',
   vehicle_type: 'BIKE', vehicle_number: '', kyc_status: 'VERIFIED',

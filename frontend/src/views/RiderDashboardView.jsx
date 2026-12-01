@@ -40,7 +40,7 @@ const ACTIVE_STATES = ['ACCEPTED', 'AT_DS', 'PICKED_UP', 'EN_ROUTE', 'ARRIVED', 
 const DONE_STATES = ['DELIVERED', 'FAILED', 'RETURNED'];
 
 const VEHICLES = [
-  ['BIKE', 'Bike'], ['SCOOTER', 'Scooter'], ['CYCLE', 'Cycle'], ['MINI_VAN', 'Mini Van'],
+  ['BIKE', 'Bike'], ['SCOOTY', 'Scooty'], ['EV', 'EV'],
 ];
 
 // What the rider's next move is, in the order the backend allows it.

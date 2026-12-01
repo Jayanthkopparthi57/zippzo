@@ -33,7 +33,7 @@ class RiderPaymentRule(models.Model):
 
 
 class RiderProfile(models.Model):
-    VEHICLE_CHOICES = [('BIKE','Bike'),('SCOOTER','Scooter'),('CYCLE','Cycle'),('MINI_VAN','Mini Van')]
+    VEHICLE_CHOICES = [('BIKE','Bike'),('SCOOTY','Scooty'),('EV','EV')]
     KYC_CHOICES = [('PENDING','Pending'),('VERIFIED','Verified'),('REJECTED','Rejected')]
     rider_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField('iam.User', on_delete=models.CASCADE, related_name='rider_profile')

@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (CustomerViewSet, CustomerAddressViewSet, CartViewSet,
                     CartLineViewSet, CustomerOrderViewSet,
                     CustomerOrderLineViewSet, CustomerFeedbackViewSet,
-                    OrderStatusHistoryViewSet, DSCustomerCrmView,
+                    OrderStatusHistoryViewSet, DSCustomerCrmView, DSCustomerOrdersView,
                     CheckoutView, StorefrontView, OrderCancelView,
                     CashfreePaymentStatusView, CashfreeWebhookView,
                     CashfreeAbandonView,
@@ -28,6 +28,7 @@ urlpatterns = [
     path('payments/<uuid:order_id>/abandon/', CashfreeAbandonView.as_view(), name='cashfree-payment-abandon'),
     path('shopper-profile', ShopperProfileView.as_view(), name='shopper-profile'),
     path('ds/crm-customers', DSCustomerCrmView.as_view(), name='ds-crm-customers'),
+    path('ds/customer-orders', DSCustomerOrdersView.as_view(), name='ds-customer-orders'),
     path('orders/<uuid:order_id>/cancel/', OrderCancelView.as_view(), name='order-cancel'),
     path('', include(router.urls)),
 ]

@@ -21,6 +21,9 @@ export default function CustomerCrmView({ siteId, storeCode }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [detailCustomer, setDetailCustomer] = useState(null);
+  const [detailOrders, setDetailOrders] = useState([]);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [form, setForm] = useState({ rating: 5, channel: 'CALL', notes: '' });
 
   const reload = useCallback(async () => {
@@ -53,6 +56,19 @@ export default function CustomerCrmView({ siteId, storeCode }) {
     });
     return map;
   }, [feedback]);
+
+  const openCustomer = async (row) => {
+    setDetailCustomer(row);
+    setDetailOrders([]);
+    setDetailLoading(true);
+    setError('');
+    try {
+      const data = await fetchApi(
+        `/orders/ds/customer-orders?customer=${encodeURIComponent(row.customer_id)}&site_code=${encodeURIComponent(storeCode || '')}`);
+      setDetailOrders(Array.isArray(data) ? data : (data?.results || []));
+    } catch (err) { setError(describeError(err) || 'Could not load purchase details.'); }
+    finally { setDetailLoading(false); }
+  };
 
   const openFeedback = (row) => {
     setSelected(row);
@@ -113,7 +129,7 @@ export default function CustomerCrmView({ siteId, storeCode }) {
               {filtered.map((row, index) => {
                 const notes = feedbackByCustomer.get(String(row.customer_id)) || [];
                 return (
-                  <tr key={row.customer_id}>
+                  <tr key={row.customer_id} onClick={() => openCustomer(row)} style={{ cursor: 'pointer' }} title="Open customer purchase details">
                     <td>{index + 1}</td>
                     <td><b>{row.name}</b><div style={{ fontSize: 10, color: '#94a3b8' }}>{row.trust_tier}</div></td>
                     <td>{row.email || '—'}</td>
@@ -134,7 +150,7 @@ export default function CustomerCrmView({ siteId, storeCode }) {
                       ) : '—'}
                     </td>
                     <td className="vend-actions">
-                      <button type="button" title="Record feedback" disabled={!canEdit} onClick={() => openFeedback(row)}><MessageSquare size={13} /></button>
+                      <button type="button" title="Record feedback" disabled={!canEdit} onClick={(e) => { e.stopPropagation(); openFeedback(row); }}><MessageSquare size={13} /></button>
                     </td>
                   </tr>
                 );
@@ -145,6 +161,50 @@ export default function CustomerCrmView({ siteId, storeCode }) {
         </div>
         <div className="vend-card__foot">Showing {filtered.length} of {rows.length} customers</div>
       </section>
+
+      {detailCustomer && (
+        <div className="modal-backdrop" onClick={() => setDetailCustomer(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 860 }}>
+            <div className="modal-header">
+              <div className="modal-title">{detailCustomer.name} · purchase details</div>
+              <button type="button" className="btn-ui neutral" onClick={() => setDetailCustomer(null)}>Close</button>
+            </div>
+            <div style={{ padding: 16 }}>
+              <div className="vend-kpis" style={{ marginBottom: 14 }}>
+                <div className="vend-kpi"><Users2 size={18} /><span>Phone</span><strong style={{ fontSize: 14 }}>{detailCustomer.phone || '—'}</strong></div>
+                <div className="vend-kpi"><MessageSquare size={18} /><span>Email</span><strong style={{ fontSize: 14 }}>{detailCustomer.email || '—'}</strong></div>
+                <div className="vend-kpi vend-kpi--green"><ShoppingBag size={18} /><span>Orders</span><strong>{detailCustomer.order_count}</strong></div>
+                <div className="vend-kpi"><Wallet size={18} /><span>Total spend</span><strong>{money(detailCustomer.total_spend)}</strong></div>
+              </div>
+              {detailLoading && <div className="vend-feedback">Loading orders…</div>}
+              {detailOrders.map((order) => (
+                <div key={order.order_id} className="vend-card" style={{ marginBottom: 12 }}>
+                  <div className="vend-card__head">
+                    <ShoppingBag size={16} />
+                    <div>
+                      <h2>{order.order_no}</h2>
+                      <p>{when(order.placed_at)} · {order.status} · {order.payment_method} · {money(order.grand_total)}</p>
+                    </div>
+                  </div>
+                  <div className="vend-table-wrap">
+                    <table className="vend-table" style={{ minWidth: 520 }}>
+                      <thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Unit price</th><th>Total</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {order.lines.map((line, i) => (
+                          <tr key={i}><td>{line.name}</td><td className="vend-mono">{line.sku_code}</td><td>{line.qty}</td><td>{money(line.unit_price)}</td><td>{money(line.line_total)}</td><td>{line.status}</td></tr>
+                        ))}
+                        {!order.lines.length && <tr><td colSpan={6} className="vend-empty">No line items.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                  {order.address && <div className="vend-card__foot">Delivered to: {order.address}</div>}
+                </div>
+              ))}
+              {!detailLoading && !detailOrders.length && <div className="vend-feedback">No orders for this customer at this store.</div>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {selected && (
         <div className="modal-backdrop" onClick={() => setSelected(null)}>

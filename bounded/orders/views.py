@@ -1244,3 +1244,56 @@ class DSCustomerCrmView(APIView):
                 rows.append(row)
         rows.sort(key=lambda r: str(r['last_order_at'] or ''), reverse=True)
         return Response({'count': len(rows), 'results': rows[:200]})
+
+class DSCustomerOrdersView(APIView):
+    """Exact purchase history for one customer, scoped to the store."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from bounded.ds_ops.access import is_superuser, operator_site_codes
+
+        customer_id = request.query_params.get('customer')
+        if not customer_id:
+            return Response({'error': 'customer is required.'}, status=400)
+        site_code = (request.query_params.get('site_code')
+                     or request.query_params.get('store_code') or '').strip().upper()
+        orders = CustomerOrder.objects.filter(customer_id=customer_id).select_related(
+            'customer', 'customer__user', 'address', 'site').prefetch_related('lines__sku')
+        if is_superuser(request.user):
+            pass
+        elif site_code:
+            if site_code not in set(operator_site_codes(request.user)):
+                return Response({'error': 'No access to this store.'}, status=403)
+            orders = orders.filter(site__code=site_code)
+        else:
+            orders = orders.filter(site__code__in=operator_site_codes(request.user))
+
+        rows = []
+        for order in orders[:100]:
+            address = order.address
+            rows.append({
+                'order_id': str(order.order_id),
+                'order_no': order.order_no,
+                'status': order.status,
+                'payment_method': order.payment_method,
+                'payment_status': order.payment_status,
+                'placed_at': order.placed_at,
+                'delivered_at': order.delivered_at,
+                'subtotal': str(order.subtotal),
+                'delivery_fee': str(order.delivery_fee),
+                'discount': str(order.discount),
+                'grand_total': str(order.grand_total),
+                'cancel_reason': order.cancel_reason,
+                'address': (' '.join(filter(None, [address.line1, address.line2,
+                                                    address.city, address.pincode]))
+                            if address else ''),
+                'lines': [{
+                    'sku_code': line.sku.sku_code if line.sku_id else '',
+                    'name': line.sku.name if line.sku_id else '',
+                    'qty': line.qty,
+                    'unit_price': str(line.unit_price),
+                    'line_total': str(line.line_total),
+                    'status': line.status,
+                } for line in order.lines.all()],
+            })
+        return Response({'count': len(rows), 'results': rows})

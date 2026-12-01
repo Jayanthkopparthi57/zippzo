@@ -38,6 +38,16 @@ class CrmTests(TestCase):
         self.assertEqual('CRM-ORDER-1', row['last_order_no'])
         self.assertEqual(1, row['order_count'])
 
+    def test_clicking_a_customer_shows_exact_purchase_details(self):
+        r = self.client.get(
+            f'/api/orders/ds/customer-orders?customer={self.customer.customer_id}&site_code=DS-CRM')
+        self.assertEqual(200, r.status_code, r.data)
+        order = r.data['results'][0]
+        self.assertEqual('CRM-ORDER-1', order['order_no'])
+        self.assertEqual('250.00', order['grand_total'])
+        self.assertIn('lines', order)
+        self.assertIn('address', order)
+
     def test_admin_records_feedback_and_staff_cannot(self):
         r = self.client.post('/api/orders/customer-feedback/', {
             'customer': str(self.customer.customer_id), 'site': str(self.site.site_id),

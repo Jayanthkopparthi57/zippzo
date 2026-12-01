@@ -139,7 +139,7 @@ class RiderProfileTests(RiderAppBase):
         response = self.api_for(self.new_rider).post(
             f'{RIDERS}bootstrap/', {
                 'name': 'New Rider', 'phone': '9888888888',
-                'vehicle_type': 'SCOOTER', 'site_code': 'DS-RIDER-APP',
+                'vehicle_type': 'SCOOTY', 'site_code': 'DS-RIDER-APP',
             }, format='json')
         self.assertEqual(201, response.status_code, response.data)
         self.assertEqual(self.new_rider.user_id, response.data['user'],

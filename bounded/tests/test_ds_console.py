@@ -742,7 +742,7 @@ class StoreHandoffTests(ConsoleBase):
             role='RIDER', status='ACTIVE')
         other_profile = RiderProfile.objects.create(
             user=other_user, name='Other Console Rider', phone='8888888888',
-            vehicle_type='SCOOTER')
+            vehicle_type='SCOOTY')
         api = APIClient()
         api.force_authenticate(other_user)
 

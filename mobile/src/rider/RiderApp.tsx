@@ -912,7 +912,7 @@ function SetupView({ onDone }: { onDone: () => Promise<void> }) {
         />
         <Text style={s.label}>Vehicle</Text>
         <View style={s.chips}>
-          {['BIKE', 'SCOOTER', 'CYCLE', 'CAR'].map((value) => (
+          {['BIKE', 'SCOOTY', 'EV'].map((value) => (
             <TouchableOpacity
               key={value}
               style={[s.chip, vehicle === value && s.chipOn]}

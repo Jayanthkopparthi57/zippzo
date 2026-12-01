@@ -51,7 +51,7 @@ class RiderPayoutBase(TestCase):
             vehicle_type='BIKE', current_site=cls.site)
         cls.other_rider = RiderProfile.objects.create(
             user=cls.other_rider_user, name='Sita', phone='8888888888',
-            vehicle_type='SCOOTER', current_site=cls.site)
+            vehicle_type='SCOOTY', current_site=cls.site)
 
         cls.customer = Customer.objects.create(user=cls.shopper, name='Buyer')
         cls.address = CustomerAddress.objects.create(
