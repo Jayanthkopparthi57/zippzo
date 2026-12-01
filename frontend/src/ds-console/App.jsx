@@ -32,6 +32,7 @@ import PricingOffersView from '../views/darkstore/PricingOffersView';
 import VendorsView from '../views/VendorsView';
 import ProductPolicies from '../views/darkstore/ProductPolicies';
 import ReplacementOrders from '../views/darkstore/ReplacementOrders';
+import CustomerCrmView from '../views/darkstore/CustomerCrmView';
 
 // Only storage bins remain available from the shared master-data surface in
 // the Dark Store console; catalog/configuration administration belongs to the
@@ -67,6 +68,8 @@ function AppContent({ user, logout }) {
         return <OrdersView />;
       case 'ds-employee-tracking':
         return <EmployeeTrackingView />;
+      case 'ds-crm':
+        return <CustomerCrmView siteId={site?.site_id || ''} storeCode={site?.code || ''} />;
       case 'ds-pricing-offers':
         return <PricingOffersView site={site} />;
 

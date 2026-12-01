@@ -23,6 +23,7 @@ const MENU_GROUPS = [
     items: [
       { id: 'ds-command-center', title: 'Dashboard', view: 'CommandCenterView', count: 'Live' },
       { id: 'ds-employee-tracking', title: 'Employee Tracking', view: 'EmployeeTrackingView' },
+      { id: 'ds-crm', title: 'CRM', view: 'CustomerCrmView' },
     ],
   },
   {

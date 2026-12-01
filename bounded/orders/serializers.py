@@ -1,5 +1,19 @@
 from rest_framework import serializers
-from .models import Customer, CustomerAddress, Cart, CartLine, CustomerOrder, CustomerOrderLine, OrderStatusHistory
+from .models import (Customer, CustomerAddress, Cart, CartLine, CustomerOrder,
+                     CustomerOrderLine, CustomerFeedback, OrderStatusHistory)
+
+class CustomerFeedbackSerializer(serializers.ModelSerializer):
+    customer_name = serializers.CharField(source='customer.name', read_only=True)
+    customer_email = serializers.CharField(source='customer.user.email', read_only=True)
+    order_no = serializers.CharField(source='order.order_no', read_only=True, allow_null=True)
+
+    class Meta:
+        model = CustomerFeedback
+        fields = ['feedback_id', 'customer', 'customer_name', 'customer_email',
+                  'order', 'order_no', 'site', 'rating', 'channel', 'notes',
+                  'status', 'created_by', 'created_at']
+        read_only_fields = ['feedback_id', 'customer_name', 'customer_email',
+                            'order_no', 'created_by', 'created_at']
 
 class CustomerSerializer(serializers.ModelSerializer):
     class Meta:

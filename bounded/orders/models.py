@@ -151,6 +151,29 @@ class CustomerOrderLine(models.Model):
         db_table = 'customer_order_lines'
         unique_together = [('order', 'line_no')]
 
+class CustomerFeedback(models.Model):
+    """Store-recorded customer feedback, linked to a customer and optionally an order."""
+    CHANNEL_CHOICES = [('CALL', 'Call'), ('WHATSAPP', 'WhatsApp'), ('EMAIL', 'Email'),
+                       ('IN_PERSON', 'In person'), ('OTHER', 'Other')]
+    STATUS_CHOICES = [('OPEN', 'Open'), ('RESOLVED', 'Resolved')]
+    feedback_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='feedback')
+    order = models.ForeignKey(CustomerOrder, on_delete=models.SET_NULL,
+                              null=True, blank=True, related_name='feedback')
+    site = models.ForeignKey('network.Site', on_delete=models.SET_NULL,
+                             null=True, blank=True, related_name='customer_feedback')
+    rating = models.PositiveSmallIntegerField(default=0)
+    channel = models.CharField(max_length=20, choices=CHANNEL_CHOICES, default='CALL')
+    notes = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='OPEN')
+    created_by = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'customer_feedback'
+        ordering = ['-created_at']
+
+
 class OrderStatusHistory(models.Model):
     history_id = models.BigAutoField(primary_key=True)
     order = models.ForeignKey('CustomerOrder', on_delete=models.CASCADE, related_name='status_history')

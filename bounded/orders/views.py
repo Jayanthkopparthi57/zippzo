@@ -6,9 +6,12 @@ from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from bounded.iam.permissions import IsAdminUserOrReadOnly
 from .models import (Customer, CustomerAddress, Cart, CartLine, CustomerOrder,
-                     CustomerOrderLine, OrderStatusHistory, PaymentAttempt)
-from .serializers import CustomerSerializer, CustomerAddressSerializer, CartSerializer, CartLineSerializer, CustomerOrderSerializer, CustomerOrderLineSerializer, OrderStatusHistorySerializer
+                     CustomerOrderLine, CustomerFeedback, OrderStatusHistory, PaymentAttempt)
+from .serializers import (CustomerSerializer, CustomerAddressSerializer, CartSerializer,
+                          CartLineSerializer, CustomerOrderSerializer, CustomerOrderLineSerializer,
+                          CustomerFeedbackSerializer, OrderStatusHistorySerializer)
 
 # ── live delivery tracking ────────────────────────────────────────────────
 #
@@ -1161,3 +1164,83 @@ class OrderStatusHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         # included, is not something one shopper should be able to page
         # through. It stays read-only; here it is also narrowed to theirs.
         return _owned(self.request, self.queryset, owner='order__customer')
+
+class CustomerFeedbackViewSet(viewsets.ModelViewSet):
+    """Feedback recorded by store staff against a customer or order."""
+    queryset = CustomerFeedback.objects.select_related(
+        'customer', 'customer__user', 'order', 'site').all()
+    serializer_class = CustomerFeedbackSerializer
+    permission_classes = [IsAdminUserOrReadOnly]
+    filterset_fields = ['customer', 'order', 'site', 'status', 'channel']
+    search_fields = ['customer__name', 'customer__user__email', 'notes']
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=getattr(self.request.user, 'user_id', None))
+
+
+class DSCustomerCrmView(APIView):
+    """Customer contact + recent purchase summary for the store CRM screen."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from django.db.models import Count, Max, Sum
+        from bounded.ds_ops.access import is_superuser, operator_site_codes
+
+        site_code = (request.query_params.get('site_code')
+                     or request.query_params.get('store_code') or '').strip().upper()
+        site_id = (request.query_params.get('site') or '').strip()
+        if is_superuser(request.user):
+            orders = CustomerOrder.objects.all()
+        elif site_code or site_id:
+            allowed = set(operator_site_codes(request.user))
+            if site_code and site_code not in allowed:
+                return Response({'error': 'No access to this store.'}, status=403)
+            orders = CustomerOrder.objects.all()
+        else:
+            allowed = set(operator_site_codes(request.user))
+            orders = CustomerOrder.objects.filter(site__code__in=allowed)
+        if site_code:
+            orders = orders.filter(site__code=site_code)
+        if site_id:
+            orders = orders.filter(site_id=site_id)
+
+        summaries = orders.values('customer_id').annotate(
+            order_count=Count('order_id'),
+            total_spend=Sum('grand_total'),
+            last_order_at=Max('placed_at'),
+        )
+        by_customer = {str(row['customer_id']): row for row in summaries}
+        customers = Customer.objects.filter(
+            customer_id__in=list(by_customer.keys())).select_related('user')
+        feedback = CustomerFeedback.objects.values('customer_id').annotate(
+            feedback_count=Count('feedback_id'),
+            last_feedback_at=Max('created_at'),
+        )
+        by_feedback = {str(row['customer_id']): row for row in feedback}
+
+        search = (request.query_params.get('search') or '').strip().lower()
+        rows = []
+        for customer in customers:
+            key = str(customer.customer_id)
+            summary = by_customer.get(key, {})
+            recent = orders.filter(customer_id=customer.customer_id).order_by('-placed_at').first()
+            row = {
+                'customer_id': key,
+                'name': customer.name or customer.user.full_name or customer.user.email,
+                'email': customer.user.email,
+                'phone': customer.user.phone,
+                'trust_tier': customer.trust_tier,
+                'order_count': summary.get('order_count', 0),
+                'total_spend': str(summary.get('total_spend') or 0),
+                'last_order_at': summary.get('last_order_at'),
+                'last_order_no': recent.order_no if recent else None,
+                'last_order_total': str(recent.grand_total) if recent else None,
+                'last_order_status': recent.status if recent else None,
+                'feedback_count': by_feedback.get(key, {}).get('feedback_count', 0),
+                'last_feedback_at': by_feedback.get(key, {}).get('last_feedback_at'),
+            }
+            if not search or any(str(row[f] or '').lower().find(search) >= 0
+                                 for f in ('name', 'email', 'phone', 'last_order_no')):
+                rows.append(row)
+        rows.sort(key=lambda r: str(r['last_order_at'] or ''), reverse=True)
+        return Response({'count': len(rows), 'results': rows[:200]})
