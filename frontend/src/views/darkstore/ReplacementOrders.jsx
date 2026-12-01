@@ -57,7 +57,7 @@ export default function ReplacementOrders() {
         </div>
         <div className="vend-table-wrap">
           <table className="vend-table">
-            <thead><tr><th>#</th><th>Order</th><th>Original</th><th>Replacement</th><th>Qty</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>#</th><th>Order</th><th>Original</th><th>Replacement</th><th>Qty</th><th>Reason</th><th>Status</th><th>Fulfilment</th><th>Action</th></tr></thead>
             <tbody>
               {filtered.map((row, index) => (
                 <tr key={row.replacement_id}>
@@ -68,6 +68,12 @@ export default function ReplacementOrders() {
                   <td>{row.qty}</td>
                   <td>{row.reason || '—'}</td>
                   <td>{row.status}</td>
+                  <td>{row.fulfilment_order ? (
+                    <>
+                      <b className="vend-mono">{row.fulfilment_order_no || 'Replacement order'}</b>
+                      <div style={{ fontSize: 10, color: '#94a3b8' }}>Rider job #{row.delivery_task}</div>
+                    </>
+                  ) : '—'}</td>
                   <td className="vend-actions">
                     {canEdit && row.status === 'PENDING' && <button type="button" title="Approve" disabled={busy} onClick={() => act(row, 'approve')}><CheckCircle2 size={13} /></button>}
                     {canEdit && row.status === 'APPROVED' && <button type="button" title="Issue" disabled={busy} onClick={() => act(row, 'issue')}><Truck size={13} /></button>}

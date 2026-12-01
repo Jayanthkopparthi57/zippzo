@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Undo2, AlertTriangle, Check, RefreshCw, Package, MapPin, X,
   ClipboardCheck,
@@ -6,7 +6,7 @@ import {
 import StoreGate from './StoreGate';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/Toast';
-import { postApi } from '../../api/client';
+import { fetchApi, postApi } from '../../api/client';
 import {
   useDarkStore, useAsyncData, allReturns, siteOrderIds, num, resolveStoreBin,
 } from './useDarkStore';
@@ -81,8 +81,29 @@ function Returns({ siteId, storeCode }) {
   const [busy, setBusy] = useState(false);
   const [busyFor, setBusyFor] = useState(null);    // a row mid-receive
   const [feedback, setFeedback] = useState(null);
+  const [riders, setRiders] = useState([]);
+  const [pickupRider, setPickupRider] = useState('');
+  const [pickupBusy, setPickupBusy] = useState(false);
+  const [productsByOrder, setProductsByOrder] = useState({});
 
   const rows = useMemo(() => data || [], [data]);
+
+  useEffect(() => {
+    const ids = [...new Set(rows.map((r) => String(r.order)))].slice(0, 20);
+    if (!ids.length) return;
+    Promise.all(ids.map(async (id) => {
+      try {
+        const lines = await fetchApi(`/orders/order-lines/?order=${encodeURIComponent(id)}&page_size=100`);
+        return [id, Array.isArray(lines) ? lines : (lines?.results || [])];
+      } catch { return [id, []]; }
+    })).then((entries) => setProductsByOrder(Object.fromEntries(entries)));
+  }, [rows]);
+
+  useEffect(() => {
+    fetchApi('/delivery/rider-profiles/?page_size=200')
+      .then((r) => setRiders(Array.isArray(r) ? r : (r?.results || [])))
+      .catch(() => setRiders([]));
+  }, []);
 
   const openBin = useCallback(async () => {
     if (!binText.trim()) {
@@ -128,6 +149,37 @@ function Returns({ siteId, storeCode }) {
     } finally {
       setBusyFor(null);
     }
+  };
+
+  const schedulePickup = async (r) => {
+    if (!pickupRider) {
+      toast.error('Pickup not scheduled', 'Choose a rider first.');
+      return;
+    }
+    setPickupBusy(true); setFeedback(null);
+    try {
+      await postApi(`/reverse/returns/${r.return_id}/schedule-pickup/`, { rider: pickupRider });
+      toast.success('Pickup scheduled', 'A rider is assigned to collect the goods.');
+      setPickupRider('');
+      await reload({ quiet: true });
+    } catch (err) {
+      const msg = err?.body?.error || err?.message || 'Could not schedule pickup.';
+      setFeedback({ type: 'error', message: msg });
+      toast.error('Pickup not scheduled', msg);
+    } finally { setPickupBusy(false); }
+  };
+
+  const markPickedUp = async (r) => {
+    setPickupBusy(true); setFeedback(null);
+    try {
+      await postApi(`/reverse/returns/${r.return_id}/mark-picked-up/`, {});
+      toast.success('Return collected', 'The rider has the goods; they can be received at the DS.');
+      await reload({ quiet: true });
+    } catch (err) {
+      const msg = err?.body?.error || err?.message || 'Could not confirm pickup.';
+      setFeedback({ type: 'error', message: msg });
+      toast.error('Pickup not confirmed', msg);
+    } finally { setPickupBusy(false); }
   };
 
   const recordInspection = async () => {
@@ -237,11 +289,21 @@ function Returns({ siteId, storeCode }) {
         <td>{r.received_at_ds ? new Date(r.received_at_ds).toLocaleString() : '—'}</td>
         <td>
           <StatusBadge status={r.status} dataTestId={`ds-return-status-${index}`} />
+          {r.pickup_rider_name && (
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+              Rider: {r.pickup_rider_name}{r.pickup_scheduled_at ? ` · ${new Date(r.pickup_scheduled_at).toLocaleString()}` : ''}
+            </div>
+          )}
         </td>
         <td>
           <div className="scan-feedback scan-feedback--hint">
             {String(r.reason || '').slice(0, 160) || 'No reason recorded.'}
           </div>
+          {(productsByOrder[String(r.order)] || []).length > 0 && (
+            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
+              Products: {productsByOrder[String(r.order)].map((l) => l.sku_name || l.sku_code || 'Item').join(', ')}
+            </div>
+          )}
           {!restocked && (
             <div className="scan-feedback scan-feedback--hint" style={{ marginTop: 6 }}>
               {awaitingReceipt
@@ -256,6 +318,21 @@ function Returns({ siteId, storeCode }) {
         </td>
         <td>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(r.status === 'RETURN_CREATED' || r.status === 'APPROVED') && (
+              <>
+                <select value={pickupRider} onChange={(e) => setPickupRider(e.target.value)}
+                        style={{ fontSize: 11, maxWidth: 150 }} aria-label="Return pickup rider">
+                  <option value="">Choose rider</option>
+                  {riders.map((p) => <option key={p.rider_id} value={p.rider_id}>{p.name}</option>)}
+                </select>
+                <button type="button" className="scan-btn" style={{ minHeight: 34, fontSize: 12 }}
+                        disabled={pickupBusy} onClick={() => schedulePickup(r)}>Schedule pickup</button>
+              </>
+            )}
+            {r.status === 'PICKUP_SCHEDULED' && (
+              <button type="button" className="scan-btn" style={{ minHeight: 34, fontSize: 12 }}
+                      disabled={pickupBusy} onClick={() => markPickedUp(r)}>Mark picked up</button>
+            )}
             {awaitingReceipt && (
               <button
                 className="scan-btn"

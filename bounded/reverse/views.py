@@ -1,6 +1,7 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from django.db import transaction
 
 from .models import ReturnOrder, ReplacementOrder, RTVOrder, RTSOrder, CancellationPutaway
@@ -129,6 +130,48 @@ class ReturnOrderViewSet(viewsets.ModelViewSet):
         ret = ReturnOrder.objects.create(order=order, reason=reason,
                                          fault='NONE', status='RETURN_CREATED')
         return Response(ReturnOrderSerializer(ret).data, status=201)
+
+    @action(detail=True, methods=['post'], url_path='schedule-pickup')
+    def schedule_pickup(self, request, pk=None):
+        """DS assigns a rider to collect the returned goods."""
+        from django.utils import timezone
+        from bounded.ds_ops.access import is_superuser
+        user = request.user
+        if not is_superuser(user) and getattr(user, 'role', '') not in ('OPS_MANAGER', 'ADMIN'):
+            raise PermissionDenied('Only DS staff can schedule a return pickup.')
+        row = self.get_object()
+        if row.status not in ('RETURN_CREATED', 'APPROVED'):
+            return Response({'error': 'This return cannot be scheduled for pickup.'},
+                            status=status.HTTP_409_CONFLICT)
+        rider_id = request.data.get('rider')
+        if not rider_id:
+            return Response({'error': 'rider is required.'}, status=400)
+        from bounded.delivery.models import RiderProfile
+        rider = RiderProfile.objects.filter(pk=rider_id).first()
+        if rider is None:
+            return Response({'error': 'No such rider.'}, status=404)
+        row.status = 'PICKUP_SCHEDULED'
+        row.pickup_scheduled_at = timezone.now()
+        row.pickup_rider = rider
+        row.pickup_notes = str(request.data.get('notes') or '')[:240]
+        row.save(update_fields=['status', 'pickup_scheduled_at', 'pickup_rider', 'pickup_notes'])
+        return Response(self.get_serializer(row).data)
+
+    @action(detail=True, methods=['post'], url_path='mark-picked-up')
+    def mark_picked_up(self, request, pk=None):
+        """DS records that the assigned rider collected the goods."""
+        from django.utils import timezone
+        from bounded.ds_ops.access import is_superuser
+        user = request.user
+        if not is_superuser(user) and getattr(user, 'role', '') not in ('OPS_MANAGER', 'ADMIN'):
+            raise PermissionDenied('Only DS staff can confirm a return pickup.')
+        row = self.get_object()
+        if row.status != 'PICKUP_SCHEDULED':
+            return Response({'error': 'Schedule the pickup first.'}, status=status.HTTP_409_CONFLICT)
+        row.status = 'PICKED_UP'
+        row.picked_up_at = timezone.now()
+        row.save(update_fields=['status', 'picked_up_at'])
+        return Response(self.get_serializer(row).data)
 
     @action(detail=True, methods=['post'])
     @transaction.atomic
@@ -509,11 +552,25 @@ class CancellationPutawayViewSet(viewsets.ModelViewSet):
             return Response({'success': True, 'already_completed': True, 'putaway_id': str(putaway.putaway_id), 'status': putaway.status})
         if putaway.status in ('REJECTED', 'CANCELLED'):
             return Response({'error': f'Putaway is {putaway.status} and cannot be completed.'}, status=400)
-        if not putaway.destination_bin:
-            return Response({'error': 'destination_bin is required before completion.'}, status=400)
-
         require_site_access(request.user, putaway.site.code)
         require_session_facility(request.user, putaway.site.code)
+
+        # The operator scans a product/bin; resolve it to a real location here
+        # rather than trusting free text from the browser.
+        scanned = str(request.data.get('destination_bin') or '').strip()
+        if scanned:
+            from bounded.network.models import Location
+            location = Location.objects.filter(
+                site=putaway.site, is_active=True, barcode__iexact=scanned).first()
+            if location is None:
+                location = Location.objects.filter(
+                    site=putaway.site, is_active=True, location_id__iexact=scanned).first()
+            if location is None:
+                return Response({'error': 'No active bin matches that scan at this store.'}, status=400)
+            putaway.destination_bin = location.barcode or location.location_id
+            putaway.save(update_fields=['destination_bin'])
+        if not putaway.destination_bin:
+            return Response({'error': 'Scan a bin before completing putaway.'}, status=400)
 
         apply_stock(
             site=putaway.site, sku=putaway.sku, lot=putaway.lot, qty=putaway.qty,
@@ -530,6 +587,57 @@ class CancellationPutawayViewSet(viewsets.ModelViewSet):
         putaway.completed_by = request.user if getattr(request.user, 'is_authenticated', False) else None
         putaway.save(update_fields=['status', 'completed_at', 'completed_by', 'updated_at'])
         return Response({'success': True, 'putaway_id': str(putaway.putaway_id), 'status': putaway.status})
+
+
+def _issue_replacement(row, actor):
+    """Turn an approved replacement into a real pick/pack/rider job."""
+    import uuid
+    from django.utils import timezone
+    from bounded.catalog.models import InventoryLot
+    from bounded.delivery.dispatch import auto_assign_task
+    from bounded.delivery.models import DeliveryTask
+    from bounded.ds_ops.models import PackTask
+    from bounded.inventory.stock import already_applied, apply_stock
+    from bounded.network.models import Location
+    from bounded.orders.models import CustomerOrder, CustomerOrderLine
+
+    source = row.order
+    site = row.site or source.site
+    lot = InventoryLot.objects.filter(sku=row.sku, site=site).order_by('-created_at').first()
+    location = Location.objects.filter(site=site).first()
+    staging_bin = getattr(location, 'code', None) or 'DS-STAGE'
+
+    order = CustomerOrder.objects.create(
+        order_no=f'REP-{uuid.uuid4().hex[:12].upper()}',
+        customer=source.customer, site=site, address=source.address,
+        status='PACKED', payment_method='COD', payment_status='PENDING',
+        subtotal=0, delivery_fee=0, grand_total=0)
+    line = CustomerOrderLine.objects.create(
+        order=order, line_no=1, sku=row.sku, lot=lot, qty=row.qty,
+        picked_qty=row.qty, packed_qty=row.qty, shipped_qty=0,
+        unit_price=0, line_total=0, status='PICKED')
+
+    if lot is not None:
+        key = dict(site=site, sku=row.sku, lot=lot,
+                   movement_type='PACK', ref_type='ORDERLINE',
+                   ref_id=line.line_id, direction='IN',
+                   container='CUSTODY', container_ref=str(line.line_id))
+        if not already_applied(**key):
+            apply_stock(
+                **key, qty=row.qty, actor_id=str(getattr(actor, 'user_id', '') or ''),
+                actor_type=getattr(actor, 'role', 'SYSTEM'), sellable=False,
+                supply_from='CUSTODY', supply_from_ref=str(line.line_id))
+
+    PackTask.objects.create(
+        packlist_id=order.order_id, order=order, sku=row.sku_id,
+        qty=row.qty, packed_qty=row.qty, staging_bin=staging_bin,
+        status='COMPLETED', assigned_to=str(getattr(actor, 'user_id', '') or ''),
+        completed_by=getattr(actor, 'user_id', None))
+    task = DeliveryTask.objects.create(
+        order=order, site=site, bin=None, status='UNASSIGNED',
+        staging_bin=staging_bin, packed_at=timezone.now())
+    auto_assign_task(task, actor)
+    return order, task
 
 
 class ReplacementOrderViewSet(viewsets.ModelViewSet):
@@ -639,10 +747,16 @@ class ReplacementOrderViewSet(viewsets.ModelViewSet):
         if row.status != 'APPROVED':
             return Response({'error': 'Approve the replacement before issuing it.'},
                             status=status.HTTP_409_CONFLICT)
+        order, task = _issue_replacement(row, request.user)
         row.status = 'ISSUED'
         row.issued_at = timezone.now()
-        row.save(update_fields=['status', 'issued_at'])
-        return Response(self.get_serializer(row).data)
+        row.fulfilment_order = order
+        row.delivery_task = task
+        row.save(update_fields=['status', 'issued_at', 'fulfilment_order', 'delivery_task'])
+        data = self.get_serializer(row).data
+        data['fulfilment_order_no'] = order.order_no
+        data['rider_name'] = task.rider.name if task.rider_id else None
+        return Response(data)
 
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):

@@ -8,9 +8,13 @@ class ReturnOrderSerializer(serializers.ModelSerializer):
     # and the console would show it as settled. Creating a return goes through
     # the guarded create() on the viewset; everything else moves through the
     # qc and restock actions.
+    pickup_rider_name = serializers.CharField(source='pickup_rider.name', read_only=True, allow_null=True)
+
     class Meta:
         model = ReturnOrder
-        fields = ['return_id','order','reason','fault','status','pickup_scheduled_at','picked_up_at','received_at_ds','qc_disposition','refund_amount','created_at']
+        fields = ['return_id','order','reason','fault','status','pickup_scheduled_at','picked_up_at',
+                  'pickup_rider', 'pickup_rider_name', 'pickup_notes',
+                  'received_at_ds','qc_disposition','refund_amount','created_at']
         read_only_fields = fields
 
 class RTVOrderSerializer(serializers.ModelSerializer):
@@ -33,17 +37,21 @@ class ReplacementOrderSerializer(serializers.ModelSerializer):
     original_sku_code = serializers.CharField(source='original_sku.sku_code', read_only=True, allow_null=True)
     original_sku_name = serializers.CharField(source='original_sku.name', read_only=True, allow_null=True)
     site_code = serializers.CharField(source='site.code', read_only=True, allow_null=True)
+    fulfilment_order_no = serializers.CharField(source='fulfilment_order.order_no', read_only=True, allow_null=True)
+    rider_name = serializers.CharField(source='delivery_task.rider.name', read_only=True, allow_null=True)
 
     class Meta:
         model = ReplacementOrder
         fields = ['replacement_id', 'order', 'order_no', 'original_sku', 'original_sku_code',
                   'original_sku_name', 'sku', 'sku_code', 'sku_name',
                   'qty', 'reason', 'status', 'site', 'site_code', 'created_by',
-                  'requested_by', 'decided_by', 'issued_at', 'created_at']
+                  'requested_by', 'decided_by', 'issued_at',
+                  'fulfilment_order', 'fulfilment_order_no', 'delivery_task',
+                  'rider_name', 'created_at']
         read_only_fields = ['replacement_id', 'order_no', 'sku_code', 'sku_name',
                             'original_sku_code', 'original_sku_name', 'site_code',
                             'status', 'created_by', 'requested_by', 'decided_by',
-                            'issued_at', 'created_at']
+                            'issued_at', 'fulfilment_order', 'delivery_task', 'created_at']
 
 
 class CancellationPutawaySerializer(serializers.ModelSerializer):

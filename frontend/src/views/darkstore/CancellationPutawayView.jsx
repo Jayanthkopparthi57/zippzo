@@ -1,5 +1,5 @@
 ﻿import React, { useMemo, useState } from 'react';
-import { Undo2, AlertTriangle, RefreshCw, Check, X } from 'lucide-react';
+import { Undo2, AlertTriangle, RefreshCw, Check, MapPin, ScanLine } from 'lucide-react';
 import StoreGate, { StoreBadge } from './StoreGate';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { useToast } from '../../components/ui/Toast';
@@ -22,6 +22,8 @@ export default function CancellationPutawayView() {
 
   const [selected, setSelected] = useState(null);
   const [bin, setBin] = useState('');
+  const [resolved, setResolved] = useState(null);
+  const [scanError, setScanError] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
@@ -30,25 +32,41 @@ export default function CancellationPutawayView() {
   const openComplete = (row) => {
     setSelected(row);
     setBin(row.destination_bin || '');
+    setResolved(null);
+    setScanError('');
     setFeedback(null);
   };
 
   const close = () => {
     setSelected(null);
     setBin('');
+    setResolved(null);
+    setScanError('');
     setFeedback(null);
+  };
+
+  const resolveBin = async () => {
+    setScanError(''); setResolved(null);
+    if (!bin.trim()) return;
+    try {
+      const data = await fetchApi(`/ds-ops/resolve-bin?store_code=${encodeURIComponent(storeCode)}&q=${encodeURIComponent(bin.trim())}`);
+      const matches = Array.isArray(data) ? data : (data?.results || []);
+      if (!matches.length) { setScanError('No location matches that scan.'); return; }
+      setResolved(matches[0]);
+    } catch (err) {
+      setScanError(err?.body?.error || err?.message || 'Could not resolve that scan.');
+    }
   };
 
   const complete = async () => {
     if (!selected) return;
+    const value = resolved?.label || resolved?.barcode || bin.trim();
+    if (!value) { setScanError('Scan a destination bin first.'); return; }
     setBusy(true);
     setFeedback(null);
     try {
-      if (bin.trim()) {
-        await fetchApi && null;
-      }
-      const res = await postApi(`${CANCEL_PUTAWAY}${selected.putaway_id}/complete/`, {});
-      toast.success('Putaway completed', `Stock returned to ${bin || 'site'}.`);
+      await postApi(`${CANCEL_PUTAWAY}${selected.putaway_id}/complete/`, { destination_bin: value });
+      toast.success('Putaway completed', `Stock returned to ${value}.`);
       close();
       await reload({ quiet: true });
     } catch (err) {
@@ -122,8 +140,8 @@ export default function CancellationPutawayView() {
                     <td style={{ textAlign: 'right' }}>
                       {!['COMPLETED', 'REJECTED', 'CANCELLED'].includes(r.status) && (
                         <button type="button" className="btn-ui primary" style={{ padding: '3px 10px', fontSize: 11 }} onClick={() => openComplete(r)}>
-                          <Undo2 size={12} />
-                          <span>Complete</span>
+                          <ScanLine size={12} />
+                          <span>Scan &amp; putaway</span>
                         </button>
                       )}
                     </td>
@@ -155,11 +173,21 @@ export default function CancellationPutawayView() {
                     </div>
                   )}
                   <div>
-                    <label style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>Destination Bin</label>
-                    <input type="text" className="table-filter-input" value={bin} onChange={(e) => setBin(e.target.value)} placeholder="Scan destination bin" style={{ width: '100%' }} />
+                    <label style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>Scan product or destination bin</label>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input type="text" className="table-filter-input" value={bin} onChange={(e) => setBin(e.target.value)} placeholder="Scan barcode or bin label" style={{ flex: 1 }} />
+                      <button type="button" className="btn-ui neutral" onClick={resolveBin} disabled={busy}><ScanLine size={13} /> Resolve</button>
+                    </div>
+                    {scanError && <div className="scan-feedback scan-feedback--error" style={{ marginTop: 6 }}>{scanError}</div>}
+                    {resolved && (
+                      <div className="scan-feedback scan-feedback--ok" style={{ marginTop: 6 }}>
+                        <MapPin size={13} /> {resolved.label || resolved.barcode || resolved.location_id}
+                        {resolved.location_type ? ` · ${resolved.location_type}` : ''}
+                      </div>
+                    )}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    SKU: {selected.sku_name || '—'} · Qty: {selected.qty ?? 0} · Reason: {selected.reason_code || '—'}
+                    SKU: {selected.sku_name || '—'} ({selected.sku_code || '—'}) · Qty: {selected.qty ?? 0} · Reason: {selected.reason_code || '—'}
                   </div>
                 </div>
                 <div className="modal-footer">

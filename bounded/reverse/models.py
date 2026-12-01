@@ -11,6 +11,9 @@ class ReturnOrder(models.Model):
     status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='RETURN_CREATED')
     pickup_scheduled_at = models.DateTimeField(null=True, blank=True)
     picked_up_at = models.DateTimeField(null=True, blank=True)
+    pickup_rider = models.ForeignKey('delivery.RiderProfile', on_delete=models.SET_NULL,
+                                     null=True, blank=True, related_name='return_pickups')
+    pickup_notes = models.CharField(max_length=240, blank=True)
     received_at_ds = models.DateTimeField(null=True, blank=True)
     qc_disposition = models.CharField(max_length=20, null=True, blank=True)
     refund_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
@@ -39,6 +42,10 @@ class ReplacementOrder(models.Model):
     requested_by = models.UUIDField(null=True, blank=True)
     decided_by = models.UUIDField(null=True, blank=True)
     issued_at = models.DateTimeField(null=True, blank=True)
+    fulfilment_order = models.ForeignKey('orders.CustomerOrder', on_delete=models.SET_NULL,
+                                         null=True, blank=True, related_name='replacement_for')
+    delivery_task = models.ForeignKey('delivery.DeliveryTask', on_delete=models.SET_NULL,
+                                      null=True, blank=True, related_name='replacement_for')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
